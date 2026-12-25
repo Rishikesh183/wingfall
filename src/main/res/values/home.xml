@@ -1,0 +1,37 @@
+<resources>
+    <string name="guide_brand" translatable="false">Wingfall</string>
+    <string name="home_morning">Morning.</string>
+    <string name="home_afternoon">Hope the day’s going well.</string>
+    <string name="home_evening">Evening.</string>
+    <string name="home_late">Up late?</string>
+    <string name="drift_wave">Wave at Drift</string>
+    <string name="drift_intro">What can I take off your hands?</string>
+    <string name="drift_prompt">Tell me what you need…</string>
+    <string name="drift_short_prompt">What do you need?</string>
+    <string name="drift_submit">Start</string>
+    <string name="drift_mic">Talk to Drift</string>
+    <string name="drift_back">Go back</string>
+    <string name="drift_setup">Get Drift ready</string>
+    <string name="drift_setup_step">Under Accessibility, find Wingfall Control and switch it on.</string>
+    <string name="drift_setup_hint">So Drift can work in your apps</string>
+    <string name="drift_no_access">Your AI sees only what you type</string>
+    <string name="drift_manual">No AI picked yet. Simple commands still work</string>
+    <string name="drift_agent_off">Your AI can’t see your screen</string>
+    <string name="drift_text_mode">Your AI can read the screen</string>
+    <string name="drift_vision_mode">Your AI can read and see the screen</string>
+    <string name="drift_live_text_mode">Live · Your words and the screen’s text are shared</string>
+    <string name="drift_live_vision_mode">Live · Your words, the screen’s text and pictures are shared</string>
+    <string name="drift_early_text_mode">Thinks as you talk · Screen’s text goes when you finish</string>
+    <string name="drift_early_vision_mode">Thinks as you talk · Text and a picture go when you finish</string>
+    <string name="widget_name">Wingfall buttons</string>
+    <string name="widget_description">Type a command, start a timer, look up a place or see what you can say.</string>
+    <string name="quick_timer_long">Start a timer</string>
+    <string name="quick_place_short">Places</string>
+    <string-array name="home_ideas">
+        <item>Find the latest cricket news</item>
+        <item>Battery level</item>
+        <item>Set a timer for 5 minutes</item>
+        <item>Search for a biryani recipe</item>
+        <item>Open Wi-Fi settings</item>
+    </string-array>
+</resources>

@@ -1,0 +1,8 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="40dp" android:height="40dp" android:gravity="center">
+        <shape android:shape="oval">
+            <gradient android:angle="270" android:startColor="#0F4354" android:endColor="#1E8A92" />
+        </shape>
+    </item>
+    <item android:width="46dp" android:height="46dp" android:gravity="center" android:drawable="@drawable/drift_silhouette" />
+</layer-list>

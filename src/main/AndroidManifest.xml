@@ -1,0 +1,109 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Asking the AI -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Talking to Drift, also while another app is open -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!-- Messages and calls. Each is asked for only when it is first needed. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
+    <!-- Wingfall also works on tablets without a phone line or a microphone. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- What Wingfall needs to know is installed -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.twitter.android" />
+        <!-- Apps you can open by name, and the Home screen itself -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- Phone and SMS apps -->
+        <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+        <intent><action android:name="android.provider.Telephony.SMS_DELIVER" /></intent>
+        <!-- Offline speech, in and out -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+
+    <application
+        android:name=".WingfallApp"
+        android:label="@string/control_name"
+        android:icon="@mipmap/ic_wingfall"
+        android:theme="@style/Wingfall"
+        android:networkSecurityConfig="@xml/network_rules"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/no_backup"
+        tools:targetApi="33">
+
+        <!-- Pages -->
+        <activity android:name=".ControlActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/icon_menu" />
+        </activity>
+        <activity android:name=".MainActivity" android:exported="true" android:label="@string/tidepool" />
+        <activity android:name=".DriftSettings" android:exported="false" />
+        <activity android:name=".DriftEntrySettings" android:exported="false" />
+        <activity android:name=".TalkSettings" android:exported="false" />
+        <activity android:name=".ModelSettings" android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+        <!-- Screens that come and go over another app, and leave no trace in Recents -->
+        <activity android:name=".DriftEntry" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".PostPhotoPicker" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".SelectionActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:label="@string/selection_action" android:theme="@style/Wingfall.QuickAnswer">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Drift's eyes and hands -->
+        <service android:name=".ControlService" android:exported="true" android:label="@string/control_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_control" />
+        </service>
+
+        <!-- Live talk and "hey rishi" -->
+        <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
+
+        <!-- Stays alive just long enough to finish a sign-in in the browser -->
+        <service android:name=".SignInService" android:exported="false" android:foregroundServiceType="shortService"
+            android:stopWithTask="true" />
+
+        <!-- Ways in: the assistant gesture, a Quick Settings tile and a widget -->
+        <service android:name=".WorkmateService" android:exported="true" android:label="@string/workmate"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/workmate" />
+        </service>
+        <service android:name=".WorkmateSessions" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service android:name=".CommandTile" android:exported="true" android:label="@string/quick_tile"
+            android:icon="@drawable/quick_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <receiver android:name=".CommandWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/home_widget" />
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,5 @@
+<!-- Android 12 insists on a recogniser's name here and never uses it. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="app.wingfall.WorkmateSessions"
+    android:recognitionService="app.wingfall.NoRecogniser"
+    android:supportsAssist="true" />

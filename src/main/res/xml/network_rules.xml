@@ -1,0 +1,5 @@
+<!-- Everything is encrypted. The one exception is an AI server running on this same phone. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true"><domain>127.0.0.1</domain></domain-config>
+</network-security-config>

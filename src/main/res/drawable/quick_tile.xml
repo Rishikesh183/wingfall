@@ -1,0 +1,7 @@
+<!-- Drift's sail over one wave, for Quick Settings. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M11.2,3 V14 H4.8 Z M13,5.5 C16.4,8 17.8,11 18,14 H13 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M3,18.5 C5,16.8 7,16.8 9,18.5 S13,20.2 15,18.5 S19,16.8 21,18.5" />
+</vector>

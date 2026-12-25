@@ -1,0 +1,28 @@
+<!-- The menu that opens when you hold down the app icon. The ids stay the same so icons already placed keep working. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="ask_drift" android:icon="@mipmap/ic_wingfall"
+        android:shortcutShortLabel="@string/quick_tile" android:shortcutLongLabel="@string/quick_tile">
+        <intent android:targetPackage="app.wingfall" android:targetClass="app.wingfall.DriftEntry"
+            android:action="app.wingfall.quick.ASK_DRIFT" />
+    </shortcut>
+    <shortcut android:shortcutId="drift_settings" android:icon="@drawable/drift_shortcut_settings"
+        android:shortcutShortLabel="@string/drift_settings" android:shortcutLongLabel="@string/drift_settings">
+        <intent android:targetPackage="app.wingfall" android:targetClass="app.wingfall.DriftEntry"
+            android:action="app.wingfall.quick.DRIFT_SETTINGS" />
+    </shortcut>
+    <shortcut android:shortcutId="timer" android:icon="@drawable/quick_timer"
+        android:shortcutShortLabel="@string/timer" android:shortcutLongLabel="@string/quick_timer_long">
+        <intent android:targetPackage="app.wingfall" android:targetClass="app.wingfall.MainActivity"
+            android:action="app.wingfall.quick.TIMER" />
+    </shortcut>
+    <shortcut android:shortcutId="place" android:icon="@drawable/quick_place"
+        android:shortcutShortLabel="@string/quick_place_short" android:shortcutLongLabel="@string/map">
+        <intent android:targetPackage="app.wingfall" android:targetClass="app.wingfall.MainActivity"
+            android:action="app.wingfall.quick.PLACE" />
+    </shortcut>
+    <shortcut android:shortcutId="catalog" android:icon="@drawable/quick_catalog"
+        android:shortcutShortLabel="@string/catalog_title" android:shortcutLongLabel="@string/catalog">
+        <intent android:targetPackage="app.wingfall" android:targetClass="app.wingfall.MainActivity"
+            android:action="app.wingfall.quick.CATALOG" />
+    </shortcut>
+</shortcuts>

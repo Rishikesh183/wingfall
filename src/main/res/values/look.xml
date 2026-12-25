@@ -1,0 +1,59 @@
+<!-- How Wingfall looks: the sea after dark, light on the water, and one warm coral. -->
+<resources>
+    <!-- Pages -->
+    <color name="drift_paper">#06141A</color>
+    <color name="drift_deep">#0C2C38</color>
+    <color name="drift_card">#0E2832</color>
+    <color name="drift_mist">#163843</color>
+    <color name="drift_stroke">#23505C</color>
+    <color name="drift_foam">#EEF9F6</color>
+    <color name="drift_subtle">#A5BFC3</color>
+    <color name="drift_iris">#4FE3CF</color>
+    <color name="drift_coral">#FF9B7E</color>
+
+    <!-- Anything that floats over other apps. Brighter, because the page behind can be any colour. -->
+    <color name="drift_night">#0A1F28</color>
+    <color name="drift_night_surface">#163843</color>
+    <color name="drift_night_stroke">#2B5966</color>
+    <color name="drift_night_accent">#6FEBD9</color>
+    <color name="drift_night_muted">#B4CBCE</color>
+    <color name="drift_night_rose">#FF6373</color>
+
+    <!-- Every page. Drift’s own pages also draw behind the system bars. -->
+    <style name="Wingfall" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">@font/drift_sans</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorPrimary">@color/drift_deep</item>
+        <item name="android:colorAccent">@color/drift_iris</item>
+        <item name="android:windowBackground">@color/drift_paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <!-- The small answer that opens from another app’s text menu. -->
+    <style name="Wingfall.QuickAnswer" parent="android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:fontFamily">@font/drift_sans</item>
+        <item name="android:colorAccent">@color/drift_night_accent</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+    </style>
+
+    <!-- Dialogs come up from the bottom edge. Android leaves this out when animations are off. -->
+    <style name="DriftSheet">
+        <item name="android:windowEnterAnimation">@anim/sheet_rise</item>
+        <item name="android:windowExitAnimation">@anim/sheet_sink</item>
+    </style>
+
+    <!-- One of the three small buttons on the Home screen widget. -->
+    <style name="WidgetButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/widget_button</item>
+        <item name="android:tint">@color/drift_night_accent</item>
+    </style>
+</resources>

@@ -1,0 +1,47 @@
+<resources>
+    <string name="phone_local">Call · On this phone</string>
+    <string name="phone_place">Call</string>
+    <string name="phone_dial">Go to the dialer</string>
+    <string name="chat_call_unavailable">The call didn’t go through. Which phone app do you use by default?</string>
+    <string name="phone_handoff">Look over the number, then press Call yourself.</string>
+    <string name="phone_requested">I’ve asked for the call. Your phone app has it now.</string>
+    <string name="chat_view">Open the chat</string>
+    <string name="chat_lookup_handoff">The chat is up in WhatsApp. Have a look.</string>
+    <string name="chat_checking_target">Looking over the number…</string>
+    <string name="chat_help">Say “Call Priya Nair” or “WhatsApp Priya Nair saying Hi”. Inside WhatsApp, “Search Priya Nair” and “Send hi to Priya Nair” work too. Give a full saved name, or a number with its country code.</string>
+    <string name="chat_local">Message · On this phone</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_retry">I can see your contacts now. Ask me again.</string>
+    <string name="chat_need_contacts">Switch on Look people up in Settings, or give me the number with its country code.</string>
+    <string name="chat_example">Something like “WhatsApp Priya saying Hi” or “Text Priya: See you at 6”.</string>
+    <string name="chat_number">That number doesn’t look right. Did you include the country code?</string>
+    <string name="chat_unavailable">That messaging app didn’t open. Is WhatsApp, or a default SMS app, set up?</string>
+    <string name="chat_open_first">Go to a chat in WhatsApp or Google Messages first.</string>
+    <string name="chat_existing">You’ve already started writing something there. Finish that first.</string>
+    <string name="chat_opening">Going to your chat with %1$s…</string>
+    <string name="chat_soon">Off it goes in 2 seconds</string>
+    <string name="chat_preview">%1$s · %2$s\n“%3$s”</string>
+    <string name="chat_checking">Making sure it’s the right person and message…</string>
+    <string name="chat_handoff">It’s written and waiting. If the name and words are right, press Send yourself.</string>
+    <string name="chat_submitted">I pressed Send and the box emptied. The app will show if it arrived.</string>
+    <string name="chat_unverified">I pressed Send but can’t tell if it went. Look at the chat before you try again.</string>
+    <string name="drift_follow_up_speak">Answer by voice</string>
+    <string name="drift_answer_name" translatable="false">Drift</string>
+    <string name="drift_answer_title">From Drift</string>
+    <string name="drift_answer_move">Drag to move this answer</string>
+    <string name="drift_answer_close">Close this answer</string>
+    <string name="drift_follow_up">Ask something else…</string>
+    <string name="drift_follow_up_send">Ask</string>
+    <string name="drift_follow_up_expired">That chat is over. Start a new one with Drift.</string>
+    <string name="drift_draft_title">Your email</string>
+    <string name="drift_draft_move">Drag to move this email</string>
+    <string name="drift_draft_close">Throw this email away</string>
+    <string name="drift_draft_copy">Copy it</string>
+    <string name="drift_draft_copied">It’s copied</string>
+    <string name="drift_draft_copy_failed">That didn’t copy. Once more?</string>
+    <string name="drift_draft_open">Take it to my mail app</string>
+    <string name="drift_draft_open_failed">No mail app would open. You can copy the text instead.</string>
+    <string name="post_open">Look at it in X</string>
+    <string name="post_photo">Pick a photo for your X post</string>
+    <string name="post_open_failed">X didn’t open. Nothing was posted.</string>
+</resources>
