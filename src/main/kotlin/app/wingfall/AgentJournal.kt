@@ -148,6 +148,11 @@ internal class AgentJournal {
         return ++mistakes <= MISTAKES_IN_A_ROW
     }
 
+    /** Tells the model about something that isn't its mistake. */
+    fun advise(advice: String) {
+        feedback = advice
+    }
+
     fun transportDelay(error: PlannerError?, retryAfterMs: Long?, nowMs: Long, random: Random = Random.Default): Long? =
         network.next(error, retryAfterMs, nowMs, random)
 }

@@ -18,6 +18,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** How many pages that can't be read a task may pass by. */
+private const val MOST_CLOSED_PAGES = 4
+/** How often an app may put a window of its own in the way. */
+private const val MOST_POPUPS = 3
 /** A task ends after ten minutes, whatever it is doing. */
 private const val LONGEST_TASK = 600_000L
 /** How long a page that Drift opened may still be filling itself in. */
@@ -149,6 +153,11 @@ internal class TaskRun(
     /** The app that a search result opened in, until Drift types there. Nothing of the user's is lost by leaving it. */
     var followedInto: String? = null
 
+    /** A page that Drift's own tap led to and that can't be read. The user has typed nothing there. */
+    var closedByTap: SelectionSource? = null
+    private var closedPages = 0
+    private var popups = 0
+
     /** The whole goal is one control on this screen. */
     var directControl = false
     /** Something private that appeared because of a tap, such as a result that only the phone may compare. */
@@ -250,6 +259,9 @@ internal class TaskRun(
                     } catch (other: Rethink) {
                         reconsider(other)
                         null
+                    } catch (end: Halt) {
+                        if (end.reason != R.string.agent_focus || !followsPopup()) throw end
+                        null
                     }
                     step = { turn(seen) }
                 }
@@ -322,6 +334,43 @@ internal class TaskRun(
     fun appName(pkg: String) = launched?.takeIf { it.packageName == pkg }?.label
         ?: apps.singleOrNull { it.packageName == pkg }?.label
         ?: service.appLabel(pkg)
+
+    /**
+     * A page that can't be read stays unread, but the rest of the task can still go on: in another app
+     * that the user named, or with what was found before. False if there is nothing to go on with.
+     */
+    fun leavesOut(page: SelectionSource): Boolean {
+        val more = notes.all.isNotEmpty() || namedApps.size > 1 || closedByTap == page
+        if (!more || !open || call != null || live || ++closedPages > MOST_CLOSED_PAGES) return false
+        traceStep("closed page left out=$closedPages")
+        screen = null
+        feed?.follow(null)
+        journal.advise("This page of ${appName(page.packageName)} can't be read, so nothing is known about it. Do not inspect it. " +
+            "Go back with continue, or do what is left in another app the user named. If nothing is left, answer with your notes " +
+            "and say what could not be read.")
+        return true
+    }
+
+    /**
+     * An app put a window of its own on top, such as an advert, before anything was pressed. Drift then
+     * looks at that window as at any new page. A different app, or the user taking over, still ends the task.
+     */
+    private suspend fun followsPopup(): Boolean {
+        val before = source ?: return false
+        val nothingSent = observing && !pendingClick && phase != Phase.CHECKING && phase != Phase.STARTING
+        if (!nothingSent || !open || call != null || live || directControl || !valid() || !strip.visible) return false
+        delay(300)
+        val now = read(tree::sessionSource) ?: return false
+        if (now == before || now.packageName != before.packageName || tree.handsOff(now) || !valid()) return false
+        if (++popups > MOST_POPUPS) return false
+        traceStep("popup followed=$popups")
+        service.voiceReview.cancel()
+        source = now
+        screen = null
+        phase = Phase.OBSERVING
+        journal.advise("The app opened something on top, perhaps an advert. Nothing was pressed. Close it or go back, then go on.")
+        return true
+    }
 
     // ---- Second thoughts
 
@@ -398,7 +447,10 @@ internal class TaskRun(
             if (!active) {
                 if (!service.sameWindow(window.windowId)) service.showHandle()
             } else if (phase != Phase.STARTING && phase != Phase.CHECKING && !pendingClick && !focused()) {
-                halt(R.string.agent_focus)
+                drive {
+                    if (!followsPopup()) throw Halt(R.string.agent_focus)
+                    null
+                }
             }
         }
     }

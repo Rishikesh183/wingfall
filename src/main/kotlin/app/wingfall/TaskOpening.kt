@@ -186,7 +186,7 @@ private suspend fun TaskRun.openApp(step: AgentAction.Launch, launch: AgentLaunc
 }
 
 /** Waits for the app's window, and then for a page in it that holds still. */
-private suspend fun TaskRun.awaitPage(opening: Opening): AgentScreen {
+private suspend fun TaskRun.awaitPage(opening: Opening): AgentScreen? {
     val handsOver = !sharing || opening.step.launchOnly
     var window: SelectionSource? = null
     var last: ControlScreen? = null
@@ -233,7 +233,11 @@ private suspend fun TaskRun.awaitPage(opening: Opening): AgentScreen {
         }
         if (page == null) {
             val patience = if (busy) BUSY_SCREEN else if (opening.sent == null) CLOSED_SCREEN else RESULTS_WITHIN
-            if (opening.sinceWindow >= patience) throw Halt(R.string.agent_private)
+            if (opening.sinceWindow >= patience) {
+                if (!leavesOut(now)) throw Halt(R.string.agent_private)
+                source = now
+                return null
+            }
             last = null
             changeWithin(160)
             continue
@@ -281,7 +285,7 @@ private fun TaskRun.slidingIn(page: AgentScreen): Boolean {
     }
 }
 
-private suspend fun TaskRun.settleInto(opening: Opening, page: AgentScreen): AgentScreen? {
+private suspend fun TaskRun.settleInto(opening: Opening, page: AgentScreen?): AgentScreen? {
     val launch = opening.launch
     val step = opening.step
     launched = launch.app
@@ -295,7 +299,7 @@ private suspend fun TaskRun.settleInto(opening: Opening, page: AgentScreen): Age
     task.reached(launch.label)
     if (scope !is ScopedTask.Previews) screen = page
     phase = TaskRun.Phase.OBSERVING
-    if (step !is AgentAction.Open || step.target == null || !quick) return page
+    if (page == null || step !is AgentAction.Open || step.target == null || !quick) return page
 
     val next = page.namedTarget(goal, step.target, step.pointOnly) ?: return page
     countTurn()

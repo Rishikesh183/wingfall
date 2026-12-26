@@ -67,4 +67,49 @@ class SafetyTest {
         assertNull(session.confirm("Open camera"))
         assertNotEquals(null, session.preview("Open camera"))
     }
+
+    @Test fun `a page is only pictured behind a mask, and only in the app the user named`() {
+        val mask = HeaderMask(1080, 2340, 585)
+        fun page(app: String) = ControlScreen(app, 1, emptyList(), editorSizes = listOf(3), headerMask = mask).forAgent("Film Time")
+        assertEquals(mask, page("films").searchMask(null, "Compare theatres on Film Time"))
+        assertNull(page("films").searchMask(null, "Open the calculator"))
+        assertNull(page("com.whatsapp").searchMask(null, "Compare theatres on Film Time"))
+    }
+
+    @Test fun `show times may be opened, but seats and payment stay with the user`() {
+        val goal = "Compare the show times of the movie on Film Time"
+        fun decide(label: String, vararg others: String, trusted: Boolean = true, about: String = goal, id: String? = null): Decision {
+            val rows = (listOf(label) + others).mapIndexed { row, name -> button(name, id.takeIf { row == 0 }, row = row) }
+            return AgentItem(1, label, rows[0]).tapDecision(about, screen = screenOf(*rows.toTypedArray()), trusted = trusted)
+        }
+        assertEquals(Decision.DIRECT, decide("Book tickets", "Trailer"))
+        assertEquals(Decision.MANUAL, decide("Book tickets", "Trailer", trusted = false))
+        assertEquals(Decision.MANUAL, decide("Book tickets", "Trailer", about = "Read this page"))
+        assertEquals(Decision.MANUAL, decide("Book tickets", "2 seats"))
+        assertEquals(Decision.MANUAL, decide("Book tickets", "Total ₹300"))
+        assertEquals(Decision.MANUAL, decide("Book tickets", id = "pay_button"))
+        assertEquals(Decision.MANUAL, decide("Book now", "Trailer"))
+        for (label in listOf("7", "C12", "Select seats")) assertEquals(label, Decision.MANUAL, decide(label, "How many seats?"))
+        assertEquals(Decision.DIRECT, decide("27", "12 seats left"))
+    }
+
+    @Test fun `a card is judged by all of its text`() {
+        fun card(vararg texts: String) = cardName(texts.mapIndexed { row, text -> button(text, row = row).copy(clickable = false) })
+        fun tapCard(name: String) = button(name).let {
+            AgentItem(1, name, it.copy(caption = it.node)).tapDecision("Find the film", screen = screenOf(it), trusted = true)
+        }
+        assertEquals("Reality · In cinemas now", card("Reality", "In cinemas now"))
+        assertEquals(Decision.DIRECT, tapCard(card("Reality", "In cinemas now")!!))
+        assertEquals(Decision.MANUAL, tapCard(card("Gold", "Pay ₹150")!!))
+        assertNull(card("Gold", "x".repeat(80), "y".repeat(80), "Pay ₹150"))
+        assertNull(cardName(listOf(button("Reality"), button("Share", row = 1))))
+    }
+
+    @Test fun `only a list of orders to sort by may be switched without asking`() {
+        val choice = button("Distance · Show nearest first", checked = false, row = 1)
+        fun decide(title: String) = AgentItem(1, choice.label, choice)
+            .tapDecision("Find theatres near me", screen = screenOf(button(title).copy(clickable = false), choice), trusted = true)
+        assertEquals(Decision.DIRECT, decide("Sort by"))
+        assertEquals(Decision.REVIEW, decide("Location sharing"))
+    }
 }

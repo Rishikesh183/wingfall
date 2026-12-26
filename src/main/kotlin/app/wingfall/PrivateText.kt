@@ -177,6 +177,18 @@ internal fun controlCaption(children: List<ControlTarget>): ControlTarget? {
     return text.takeIf { plain && it.available && it.label.isNotBlank() }
 }
 
+/**
+ * The name of a card with a title and more text in it: all of its texts, so that a word like "Pay"
+ * further down counts as well. Null if there is anything else inside, or a text that can't be shared.
+ */
+internal fun cardName(children: List<ControlTarget>): String? {
+    val (marks, texts) = children.partition { it.checked != null && it.label.isBlank() }
+    val plain = marks.size <= 1 && texts.size in 2..6 && marks.none { it.actionable || it.editor } && texts.all {
+        !it.actionable && !it.editor && it.checked == null && it.available && it.label.isNotBlank()
+    }
+    return if (plain) shortenedLabel(texts.joinToString(" · ") { it.label }) else null
+}
+
 // --- apps
 
 private val protectedApps = Regex(

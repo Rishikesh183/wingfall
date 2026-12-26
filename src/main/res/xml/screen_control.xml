@@ -4,7 +4,7 @@
     android:description="@string/control_access_description"
     android:isAccessibilityTool="false"
     android:canRetrieveWindowContent="true" android:canPerformGestures="true" android:canTakeScreenshot="true"
-    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagInputMethodEditor"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews|flagInputMethodEditor"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="60" />

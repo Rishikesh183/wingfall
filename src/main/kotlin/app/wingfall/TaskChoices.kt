@@ -218,6 +218,7 @@ private suspend fun TaskRun.stillThere(step: AgentAction, page: AgentScreen, ask
         if (stillOpening(page.source, now)) throw LookAgain(260)
         throw Halt(R.string.agent_focus)
     }
+    if (step is AgentAction.Navigate && !asks) return
     if (keepsReviewTarget(page.source, now)) return
     val pointed = (step as? AgentAction.Point)?.takeIf { !asks && !plannedWithImage }?.let { page.item(it.id) }
     if (pointed == null || page.beforePoint(now, pointed) == null) moved()

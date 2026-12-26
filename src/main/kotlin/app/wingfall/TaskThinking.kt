@@ -127,10 +127,12 @@ internal suspend fun TaskRun.turn(seen: AgentScreen?): AgentScreen? {
     hold()
     if (seen != null) return meet(seen)
     phase = TaskRun.Phase.OBSERVING
-    return if (observing) meet(look()) else think(null)
+    val page = if (observing) look() else null
+    return if (page != null) meet(page) else think(null)
 }
 
-private suspend fun TaskRun.look(): AgentScreen {
+/** The screen as it is now, or null if it can't be read and the task goes on without it. */
+private suspend fun TaskRun.look(): AgentScreen? {
     val current = here()
     val since = elapsedRealtime()
     while (true) {
@@ -142,7 +144,10 @@ private suspend fun TaskRun.look(): AgentScreen {
             if (page.source.requiresPerson()) throw Halt(R.string.agent_challenge)
             return page
         }
-        if (elapsedRealtime() - since >= if (busy) BUSY_SCREEN else CLOSED_SCREEN) throw Halt(R.string.agent_private)
+        if (elapsedRealtime() - since >= if (busy) BUSY_SCREEN else CLOSED_SCREEN) {
+            if (leavesOut(current)) return null
+            throw Halt(R.string.agent_private)
+        }
         changeWithin(160)
         hold()
     }
@@ -279,7 +284,7 @@ private suspend fun TaskRun.think(image: String?): AgentScreen? {
     traceStep("observe rows=${screen?.items?.size ?: 0} safe=${screen?.source?.visionSafe} image=$plannedWithImage " +
         "history=${journal.history.size}")
     // Without a view of the screen the live channel must not get one either.
-    feed?.follow(if (observing) source?.takeUnless(tree::handsOff)?.windowId else null)
+    feed?.follow(if (observing && screen != null) source?.takeUnless(tree::handsOff)?.windowId else null)
     screen?.let { journal.rememberSelection(it, goal, namedApps) }
     strip.update(DriftMood.THINKING, heading, text(if (plannedWithImage) R.string.agent_seeing else R.string.agent_thinking),
         pauseButton, clicked = ::pause)

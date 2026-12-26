@@ -184,6 +184,9 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
         if (control is ControlStep.Tap && target.isSearchControl()) {
             run.editorDeadline = elapsedRealtime() + EFFECT_WITHIN
             run.search = run.search?.copy(openedSearch = true)
+            // The search page is as new as an app that was just opened, and builds itself up in the same way.
+            run.settleUntil = elapsedRealtime() + PAGE_SETTLES
+            run.settles = 0
         }
         val step = move.step
         return run.outcome(view, Deed(move.label, tapped = control is ControlStep.Tap,
@@ -200,7 +203,8 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
         traceStep("layout changed search=$opensSearch fresh=${now != null} count=${now?.targets?.size}")
         val sameFields = now != null && before.source.canRefresh(now)
         val again = when (step) {
-            is AgentAction.Tap -> sameFields || directTap && before.canReplan(now, target)
+            // A page that can't be read for a moment, as while an advert closes, is simply looked at again.
+            is AgentAction.Tap -> sameFields || now == null && run.focused() || directTap && before.canReplan(now, target)
             is AgentAction.Point -> directPoint && before.canReplan(now, target)
             is AgentAction.Scroll -> now == null || !now.requiresPerson() && now.packageName == before.source.packageName
             else -> false
@@ -292,7 +296,14 @@ internal suspend fun TaskRun.outcome(before: AgentScreen, deed: Deed): AgentScre
                 pause = 120
                 continue
             }
-            if (after == null) throw Halt(R.string.agent_unverified)
+            if (after == null) {
+                // Nothing was typed before the tap, so nothing is lost by going back from where it led.
+                val typed = before.source.editorSizes.any { it > 0 } && before.source.headerMask == null
+                if (!deed.tapped || deed.entry != null || typed || elsewhere) throw Halt(R.string.agent_unverified)
+                journal.observed(deed.label, "led to a page that can't be read")
+                closedByTap = now
+                return null
+            }
             nothingHappened(before, deed)
         }
         hold()
@@ -458,8 +469,11 @@ internal suspend fun TaskRun.navigate(step: AgentAction.Navigate): AgentScreen? 
     val before = screen?.source ?: if (back && !tree.handsOff(origin)) readHere { tree.agentSnapshot(origin, ::valid) } else null
     val keyboard = (back || hide) && service.keyboardVisible(onFailure = false)
     if (hide && !keyboard) throw Rethink("There is no keyboard to hide. Do not go back instead.", R.string.agent_unverified)
-    val losesText = back && !keyboard && before?.editorSizes?.any { it > 0 } == true && origin.packageName != followedInto
-    val asks = panel && (call != null || live) || back && before == null || losesText
+    // Words in a search box are quickly typed again. A message or a form is not.
+    val onlySearch = service.opensFreely && before?.headerMask != null && !chatPackage(origin.packageName)
+    val losesText = back && !keyboard && before?.editorSizes?.any { it > 0 } == true &&
+        origin.packageName != followedInto && !onlySearch
+    val asks = panel && (call != null || live) || back && before == null && !(service.opensFreely && origin == closedByTap) || losesText
     val label = text(key.label)
     approve(step, label, if (asks) Decision.REVIEW else Decision.DIRECT)
 
@@ -468,7 +482,9 @@ internal suspend fun TaskRun.navigate(step: AgentAction.Navigate): AgentScreen? 
     val same = readHere {
         if (home) launcher = service.homePackage()
         if (before != null) baseline = tree.agentSnapshot(origin, ::valid)
-        tree.sessionSource() == origin && (before == null || before.stillMatches(baseline))
+        tree.sessionSource() == origin && (before == null || before.stillMatches(baseline) ||
+            // Nothing on the page is pressed, so it doesn't matter if an advert or a video on it moves.
+            !asks && baseline?.let(before::canRefresh) == true)
     }
     if (!same) throw Halt(R.string.agent_focus)
     if ((back || hide) && keyboard != service.keyboardVisible(onFailure = !keyboard)) throw Halt(R.string.agent_focus)

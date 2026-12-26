@@ -19,7 +19,9 @@ internal fun AgentScreen.searchMask(search: PendingSearch?, goal: String): Heade
     val searching = search?.packageName == source.packageName && search.web == null &&
         (search.input == PendingSearch.Input.TYPED || search.openedSearch)
     val onSearchPage = inAppFollowUp(goal) && source.targets.any { it.isSearchControl() && it.selected }
-    return if (searching || onSearchPage) source.headerMask else null
+    // The user asked for something from this app. Some show names only as pictures, and then the rows are not enough.
+    val asked = goal.mentions(app) && !chatPackage(source.packageName)
+    return if (searching || onSearchPage || asked) source.headerMask else null
 }
 
 /** A search that was started and whose results haven't been seen yet. */

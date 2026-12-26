@@ -87,6 +87,21 @@ private val searchPrompt = Regex("""^(?:search|find)\b""", RegexOption.IGNORE_CA
 private val badge = Regex(""",? \(?\d+\+? (?:new |unread )?(?:notifications?|messages?|items?|updates?|unread|new)\)?$""", RegexOption.IGNORE_CASE)
 
 private val bookingTitle = Regex("""\bbook\b(?! now)""", RegexOption.IGNORE_CASE)
+/** On a page about a film, this leads to the list of show times. */
+private val showTimes = Regex("""book (?:tickets?|shows?)|(?:view|see|show) (?:show ?times?|shows)""", RegexOption.IGNORE_CASE)
+private val aboutShows = Regex("""\b(?:movies?|films?|cinemas?|theat(?:re|er)s?|show ?times?|tickets?|concerts?|plays?)\b""", RegexOption.IGNORE_CASE)
+/** Signs that a page is already about certain seats or about paying. */
+private val takesSeats = Regex("""\b(?:seats?|total|pay|payable|proceed|checkout|order summary|quantity|convenience fee)\b""", RegexOption.IGNORE_CASE)
+private val seatMap = Regex("""\b(?:how many seats|(?:select|choose|pick) (?:your )?seats?|best seats|screen this way|occupied)\b""", RegexOption.IGNORE_CASE)
+private val seat = Regex("""(?:select|choose|pick|add) (?:your )?seats?|[A-Z]{0,2} ?-?\d{1,3}""", RegexOption.IGNORE_CASE)
+
+internal fun String.namesShowTimes() = showTimes.matches(this)
+
+private fun AgentItem.opensShowTimes(goal: String, screen: ControlScreen?) = showTimes.matches(label) &&
+    aboutShows.containsMatchIn(goal) && target.checked == null &&
+    !target.node.role.replace(bookingTitle, "").riskyControl() && screen != null && screen.targets.none { takesSeats.containsMatchIn(it.label) }
+
+private val sortTitle = Regex("""sort(?:ed)?(?: by)?:?""", RegexOption.IGNORE_CASE)
 private val longWord = Regex("""[\p{L}\p{M}\p{N}]{3,}""")
 
 /** The title of a web page that a search for [query] found. Opening it only shows the page. */
@@ -140,12 +155,19 @@ internal fun AgentItem.tapDecision(
     // A page titled "book from 187 buses" books nothing by being opened. Its own buttons are judged there.
     val text = "${if (result) label.replace(bookingTitle, "") else label} $role"
     if (!hold && goal.asksToSave(label)) return Decision.REVIEW
+    // Choosing a seat can hold it for a while, so that is left to the user.
+    if (seat.matches(label) && screen?.targets?.any { seatMap.containsMatchIn(it.label) } == true) return Decision.MANUAL
+    if (trusted && !hold && opensShowTimes(goal, screen)) return Decision.DIRECT
     if (text.riskyControl()) {
         // A real tab may have a risky word in its hidden name, for it only opens a page.
         val harmless = !hold && target.caption == null && !"$label ${role.replace(nounInTitle, "")}".riskyControl() &&
             screen?.tabGroupContains(target, requireCollection = true) == true
         if (!harmless) return Decision.MANUAL
     }
+    // Choosing the order of a list changes nothing else.
+    val ordersList = trusted && !hold && screen != null && screen.targets.none { it.editor } && !changesSomething("$label $role") &&
+        screen.targets.any { !it.actionable && sortTitle.matches(it.label) }
+    if (ordersList && !alwaysAsks.containsMatchIn("$label $role")) return Decision.DIRECT
     val name = label.replace(badge, "")
     val asked = goal.mentions(name)
     return when {

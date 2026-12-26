@@ -11,9 +11,10 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction as A
 import java.text.DateFormatSymbols
 import java.util.Locale
 
-private const val MAX_NODES = 512
+private const val MAX_NODES = 1_024
 private const val MAX_TARGETS = 160
-private const val MAX_PATH = 96
+private const val MAX_PATH = 192
+private const val COMPOSE_HOLDER = "androidx.compose.ui.viewinterop.ViewFactoryHolder"
 private const val TIME_LIMIT_MS = 2_000
 
 /**
@@ -33,6 +34,8 @@ internal class ControlScan(
 
     private val targets = ArrayList<ControlTarget>()
     private val natives = HashMap<ControlNode, Node>()
+    /** What the app calls unimportant for screen readers. Often a second copy of something, but sometimes the only button. */
+    private val minor = HashSet<ControlNode>()
     private val editorSizes = ArrayList<Int>()
     private val editorMarks = ArrayList<Int>()
     private var needsUser = false
@@ -57,7 +60,10 @@ internal class ControlScan(
         // Android 16 may call a row hidden that isn't, until it is asked again.
         val doubtful = !fresh || !node.isVisibleToUser
         if (doubtful && !node.refresh()) throw StaleRead()
-        if (!node.isVisibleToUser) return
+        if (!node.isVisibleToUser) {
+            if (agent && node.className == COMPOSE_HOLDER) lookInside(node, path, clip, enabled)
+            return
+        }
 
         val id = node.key(path)
         val widget = agent && isAgentWidget(pkg, node.packageName?.toString(), node.className) { home }
@@ -108,6 +114,13 @@ internal class ControlScan(
         }
     }
 
+    /** Compose calls the frame around an ordinary view hidden, even if the view in it can be seen. The view knows better. */
+    private fun lookInside(holder: Node, path: String, clip: Rect, enabled: Boolean) {
+        checkPrivacy(holder)
+        val shown = Rect().also(holder::getBoundsInScreen)
+        if (shown.intersect(clip)) visitChildren(holder, path, shown, enabled && holder.isEnabled, null)
+    }
+
     private fun add(target: ControlTarget) {
         require(targets.size < MAX_TARGETS)
         targets += target
@@ -115,6 +128,7 @@ internal class ControlScan(
 
     private fun collect(node: Node, id: ControlNode, path: String, shown: Rect, active: Boolean, row: ControlTarget) {
         natives[id] = node
+        if (agent && !node.isImportantForAccessibility) minor += id
         val place = targets.size
         // Something with a name that can't be shared is kept too, as a nameless row that counts.
         val nameless = !row.editor && row.label.isEmpty() &&
@@ -127,7 +141,15 @@ internal class ControlScan(
         if (nameless && (row.clickable || row.longClickable)) {
             // A button without a name takes the one text inside it.
             val inside = targets.subList(place + 1, targets.size)
-            val caption = controlCaption(inside) ?: return
+            val caption = controlCaption(inside)
+            if (caption == null) {
+                // A card goes by everything it says. Its texts also stay rows of their own, to be read.
+                val name = if (agent) cardName(inside) else null
+                // A round mark in it says whether the card is chosen, so pressing the card changes that.
+                val mark = inside.firstOrNull { it.checked != null }?.checked
+                if (name != null) targets[place] = row.copy(label = name, caption = inside.first { it.label.isNotBlank() }.node, checked = row.checked ?: mark)
+                return
+            }
             inside.clear()
             targets[place] = row.copy(label = caption.label, caption = caption.node)
         }
@@ -227,7 +249,9 @@ internal class ControlScan(
 
         val click = node.actionLabel(Node.ACTION_CLICK)
         val hold = node.actionLabel(Node.ACTION_LONG_CLICK)
-        val harmlessClick = click == null || click.safeActionLabel()
+        // A button may repeat its own name as what it does. That name is judged before anything is pressed.
+        val sameName = agent && click != null && click.equals(label, ignoreCase = true) && click.namesShowTimes()
+        val harmlessClick = click == null || click.safeActionLabel() || sameName
         val harmlessHold = hold == null || hold.safeActionLabel()
         val canType = Node.ACTION_SET_TEXT in actions || agent && Build.VERSION.SDK_INT >= 33
         return ControlTarget(label.orEmpty(), id, bounds.left, bounds.top, bounds.right, bounds.bottom,
@@ -254,8 +278,16 @@ internal class ControlScan(
         return if (names.isEmpty()) this else map { if (it.label.lowercase() in names) it.copy(available = false) else it }
     }
 
+    /** Leaves out the second copy of a control or text that lies in the same place under the same name. */
+    private fun List<ControlTarget>.withoutCopies(): List<ControlTarget> = if (minor.isEmpty()) this else filterNot { copy ->
+        copy.node in minor && copy.label.isNotBlank() && !copy.editor && !copy.scrollable && any {
+            it.node !in minor && it.label.equals(copy.label, true) && it.available && it.clickable >= copy.clickable &&
+                (it.around(copy) || copy.around(it))
+        }
+    }
+
     fun screen(): ControlScreen {
-        val rows = targets.outsideRegions(sealed).withoutSecretNames()
+        val rows = targets.withoutCopies().outsideRegions(sealed).withoutSecretNames()
         if (agent) {
             val seen = rows.filter { it.available }.mapNotNullTo(HashSet()) { natives[it.node] }
             require(seen.containsAll(nameGivers))

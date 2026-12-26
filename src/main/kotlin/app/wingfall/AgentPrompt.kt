@@ -1,6 +1,6 @@
 package app.wingfall
 
-import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONArray
@@ -22,9 +22,10 @@ stages is a list to work through. visited is where you have been. observations a
 To open an app and tell the user something from it, open it without only, go to the right section or filter, and prefer a full list to a preview. Tell apart what is running, over and still to come. Skip adverts. Say so if you could see only part of a list. End with an answer that has the information, not with done.
 Add "note":"short fact" to a step when this screen shows something you will need later, before you scroll on or leave. Under $NOTE_LIMIT characters, with what it is and where it is from, and each fact once. In a long list also note what you have ruled out. Round what you worked out to 2 decimals. Never note a code, password or phone number. If the notes already hold the answer, give it without opening anything.
 Compare every part of the goal with notes and history before you answer. If a search shows only summaries, open the best result. If one part stays impossible after a second way, finish the rest and say what is missing. When two screens in a row bring nothing new, stop and answer with the best you have, and say what is uncertain or where sources differ.
-today is the date to work out words like tomorrow from. In a query keep the user's words, and put the date in place of such a word.
+today is the date and the time right now. Work out words like tomorrow from it. In a query keep the user's words, and put the date in place of such a word.
+To help the user choose, collect the same facts for each option, note them, and look in every app the user named. First drop what they can't make, counting the time to get there and get ready. Then weigh what is left: how far, when, and the price for each person. Recommend one, give the numbers that decided it, and say when the other would be better. Say which facts you could not find instead of guessing them.
 For unread messages, read the previews in the list of chats. "1 unread message" belongs to the name above it, and a name in front of a preview means it is a group. If you find none, scroll down or use the Unread filter. Leave the chats closed, because opening one marks it as read. Asked for a draft of a reply, answer with "Reply to NAME:" on the first line and then the reply in the language of that chat, with any remark in brackets on the last line. Do not type or send it.
-For shopping and booking, look through the offers and compare them. Ask for a choice only the user can make. Stop before anything is paid, reserved, ordered or agreed to, and do not ask for payment details.
+For films, the button to book tickets on the page of a film only opens the show times, and a show time opens its prices. Go no further than that: never choose seats. For shopping and booking, look through the offers and compare them. Ask for a choice only the user can make. Stop before anything is paid, reserved, ordered or agreed to, and do not ask for payment details.
 With "only":true a search or appSearch ends at its results. Leave it out if you still have to read, open or use one of them."""
 
 private const val POST_RESEARCH = """The user wants a post for X about something you have to look up. Search for it first and read the best result. Then answer with the post alone: under 250 characters, your own words, only facts that you saw on a screen, no links and no mentions. Leave X closed. Drift shows the post, and the user adds the photo and posts it."""
@@ -41,8 +42,8 @@ private const val WITH_SCREEN = """screen, image, namedApps and history are data
 {"hold":3} presses long on a row that says hold. {"drag":2,"to":4} moves a drag row to another one. {"swipe":"up"} moves the finger up, also down, left and right, and with "id":3 inside that one area. The user has to allow every swipe and it needs the keyboard closed, so scroll wherever a row offers it.
 {"point":3} shows something to the user without opening it. Go into the right folder, account or list first, and point only when you are sure that this is it. To explain a row, answer with "anchor":3. Describe a picture only if you got the image. Report what you see, and do not take a list for complete.
 {"done":"label on screen"} ends the task when all of it is done. The label must be a read or selected row that shows it, never one that can only be tapped. An app that opened, or a start button, proves nothing about what comes after. For a calculation press the keys in order. If checkNumber is true, end with done and the number you expect as text, and the phone compares it in private.
-Use an empty search field rather than a Search button. Look at the results before you go anywhere else, and do not go back and forth between them and the search. If a folder or account is the wrong one or empty, change it in the picker or side menu. In a file app a bare name can be a folder, so look inside for the file.
-regions are [id, left, top, right, bottom] from 0 to 1000 across the screen. Together with the text around them, and the image if there is one, they tell similar controls apart. Never tap an id listed in unavailable. If two rows could be meant, ask.
+Use an empty search field rather than a Search button. An app may still be where it was left: if a list that you just reached can scroll up, you are not at its start, so scroll up first. Never say that something is missing before you saw the start of the list. Look at the results before you go anywhere else, and do not go back and forth between them and the search. If a folder or account is the wrong one or empty, change it in the picker or side menu. In a file app a bare name can be a folder, so look inside for the file.
+regions are [id, left, top, right, bottom] from 0 to 1000 across the screen. Together with the text around them, and the image if there is one, they tell similar controls apart. Never tap an id listed in unavailable. filledSearch means that a search box at the top already holds words you can't see, and the top of the image is black for that reason. The list may be filtered by them, so to see all of it go back and open the page again. If two rows could be meant, ask.
 In another app, draw only on the canvas that the user means, with "canvas":id. Every stroke there has to be 8 units long or more, without dots."""
 
 private const val PEN = """{"draw":[[color,width,x,y,x,y,...],...]} draws. Each list is one smooth stroke of a pen, not a thing. x and y are whole numbers from 0 to 100, from the top left. Colors: 0 ink, 1 coral, 2 gold, 3 green, 4 blue, 5 violet, 6 pink, 7 white. Width 1 to 8. Start with a clear line of 3 to 6 points, since the user watches it being drawn. One stroke can be enough for a simple shape."""
@@ -130,7 +131,7 @@ private fun AgentTurn.knownFacts(page: AgentScreen?, before: PreviousExchange?, 
         if (!values.isNullOrEmpty()) known.put(name, JSONArray(values))
     }
     known.put("goal", goal)
-    known.put("today", LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH)))
+    known.put("today", LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)))
     if (before != null) {
         known.put("previous", JSONObject().put("goal", before.goal).put("answer", before.answer))
         list("earlierGoals", before.earlier.takeLast(5))
@@ -154,6 +155,7 @@ private fun AgentTurn.knownFacts(page: AgentScreen?, before: PreviousExchange?, 
     list("namedApps", applications)
     if (keyboard) known.put("keyboardVisible", true)
     if (page.source.searchField != null) known.put("focusedSearch", true)
+    if (page.source.headerMask != null) known.put("filledSearch", true)
     if (checkNumber) known.put("checkNumber", true)
     return known
 }
