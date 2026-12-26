@@ -28,6 +28,12 @@ internal suspend fun TaskRun.touch(step: AgentAction, page: AgentScreen, fromLau
     val row = rowFor(step, page) ?: throw Rethink("There is no such ID on this screen. Take one from the current rows.")
     val move = judge(step, page, row)
     if (step !is AgentAction.Scroll && move.decision != Decision.MANUAL) strip.reveal(row.target)
+    // The user has to see which one is meant.
+    if (row.isUnnamed && move.decision == Decision.REVIEW) {
+        val searchFirst = page.offersSearch(search) || page.canSearch() && searchPreferred.add(page.source.packageName)
+        if (searchFirst) throw Rethink("That button has no name, but this page has a search control. Use that instead.", R.string.agent_unverified)
+    }
+    if (row.isUnnamed && move.decision == Decision.REVIEW) service.cursor.show(row.target, move.control, null)
     approve(step, move.label, move.decision)
     return Touch(this, move, fromLaunch).carryOut()
 }
@@ -181,7 +187,7 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
 
     private suspend fun sent(view: AgentScreen, row: AgentItem): AgentScreen? {
         val target = row.target
-        if (control is ControlStep.Tap && target.isSearchControl()) {
+        if (control is ControlStep.Tap && target.opensSearch()) {
             run.editorDeadline = elapsedRealtime() + EFFECT_WITHIN
             run.search = run.search?.copy(openedSearch = true)
             // The search page is as new as an app that was just opened, and builds itself up in the same way.
@@ -190,6 +196,7 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
         }
         val step = move.step
         return run.outcome(view, Deed(move.label, tapped = control is ControlStep.Tap,
+            chosen = row.label.takeIf { control is ControlStep.Tap && !control.hold },
             entry = (control as? ControlStep.Type)?.let { VerifiedEntry(target, it.text) },
             submit = step is AgentAction.Type && step.submit,
             pressed = target.takeIf { move.plainTap },
@@ -204,7 +211,7 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
         val sameFields = now != null && before.source.canRefresh(now)
         val again = when (step) {
             // A page that can't be read for a moment, as while an advert closes, is simply looked at again.
-            is AgentAction.Tap -> sameFields || now == null && run.focused() || directTap && before.canReplan(now, target)
+            is AgentAction.Tap -> sameFields || now != null && before.source.keepsText(now) || now == null && run.focused() || directTap && before.canReplan(now, target)
             is AgentAction.Point -> directPoint && before.canReplan(now, target)
             is AgentAction.Scroll -> now == null || !now.requiresPerson() && now.packageName == before.source.packageName
             else -> false
@@ -254,6 +261,8 @@ internal class Deed(
     /** Press the Search key once the text is there. */
     val submit: Boolean = false,
     val pressed: ControlTarget? = null,
+    /** The words on what was tapped. */
+    val chosen: String? = null,
     /** A tab that ends the task once it is selected. */
     val lastTab: ControlTarget? = null,
     val followsResult: Boolean = false
@@ -298,6 +307,12 @@ internal suspend fun TaskRun.outcome(before: AgentScreen, deed: Deed): AgentScre
             }
             if (after == null) {
                 // Nothing was typed before the tap, so nothing is lost by going back from where it led.
+                if (deed.entry != null && !elsewhere) {
+                    // Nothing was submitted, and typing replaces what a field holds, so another way may be tried.
+                    traceStep("typed text not seen")
+                    throw Rethink("The text can't be seen in that field, so it may not be the right one. Nothing was submitted. " +
+                        "Use another field, or a Search button if there is one.", R.string.agent_unverified)
+                }
                 val typed = before.source.editorSizes.any { it > 0 } && before.source.headerMask == null
                 if (!deed.tapped || deed.entry != null || typed || elsewhere) throw Halt(R.string.agent_unverified)
                 journal.observed(deed.label, "led to a page that can't be read")
@@ -364,7 +379,8 @@ private suspend fun TaskRun.accept(
         navigatedInApp = true
         if (deed.followsResult) followedInto = now.packageName
         // The page behind a result no longer shows results. A setup page can change without having shown any.
-        if (deed.followsResult || search?.verifiedOn(before) == true) search = null
+        val found = deed.chosen?.let { search?.foundWithout(it, before.source.packageName) } == true
+        if (found || deed.followsResult || search?.verifiedOn(before) == true) search = null
         output = after.newOutput(before, output)
     }
     if (open) {

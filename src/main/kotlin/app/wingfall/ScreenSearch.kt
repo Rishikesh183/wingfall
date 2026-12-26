@@ -40,6 +40,10 @@ internal data class PendingSearch(
         return if (stillLoading) copy(loadingWindow = here.windowId) else this
     }
 
+    /** What was looked for stood on the page already, and [label] was opened there. Nothing has to be typed any more. */
+    fun foundWithout(label: String, app: String) = input == Input.MISSING && web == null && !resultsOnly &&
+        app == packageName && label.substringBefore(" · ").trim().equals(query.trim(), ignoreCase = true)
+
     fun verifiedOn(screen: AgentScreen?): Boolean {
         if (screen == null || input == Input.MISSING || screen.source.packageName != packageName) return false
         if (screen.hasSearchResult(query, entered = input == Input.TYPED, listAppeared = screen.source.windowId == loadingWindow)) return true
@@ -50,6 +54,13 @@ internal data class PendingSearch(
             rows.map { it.label }.coverHalfOf(query)
     }
 }
+
+/** The search that is still to be done can be started here, so there is no reason to guess at other buttons. */
+internal fun AgentScreen.offersSearch(search: PendingSearch?) = search?.input == PendingSearch.Input.MISSING &&
+    search.packageName == source.packageName && canSearch()
+
+internal fun AgentScreen.canSearch() =
+    items.any { it.target.available && (it.target.clickable || it.target.editable) && it.target.isSearchControl() }
 
 /** A just-opened app may need a moment before its search can be seen. */
 internal fun AgentScreen.awaitingSearchControls(elapsed: Long): Boolean = when {
@@ -103,6 +114,10 @@ private fun ControlTarget.isSearchLabel() = label.lowercase() in searchLabels
 
 internal fun ControlTarget.isSearchControl() = node.className?.endsWith("SearchView") == true ||
     searchLabels.any { label.mentions(it) || node.role.mentions(it) }
+
+/** Its name says so, and not only an id inside the app: everything on a page of results may have "search" in that. */
+internal fun ControlTarget.opensSearch() =
+    isSearchControl() && (label.isBlank() || node.className?.endsWith("SearchView") == true || searchLabels.any { label.mentions(it) })
 
 // --- are these the results?
 

@@ -11,6 +11,17 @@ internal fun ControlScreen.canRefresh(fresh: ControlScreen): Boolean {
     return editorSizes == fresh.editorSizes && targets.filter { it.editor } == fresh.targets.filter { it.editor }
 }
 
+/**
+ * No text in any field is different, even if an empty field came, went or got the focus. An app that is
+ * still building its page does that, while a person who types leaves text behind.
+ */
+internal fun ControlScreen.keepsText(fresh: ControlScreen): Boolean {
+    if (requiresPerson() || fresh.requiresPerson() || !sameApp(fresh)) return false
+    fun ControlScreen.written() = editorSizes.zip(editorMarks).filter { (size, _) -> size > 0 }
+    val complete = listOf(this, fresh).all { it.editorSizes.size == it.editorMarks.size }
+    return complete && written() == fresh.written()
+}
+
 /** Opening an app by name doesn't depend on what else is on screen. */
 internal fun ControlScreen.matchesReview(fresh: ControlScreen, namedLaunch: Boolean) =
     if (namedLaunch) canRefresh(fresh) else stillMatches(fresh)
@@ -35,9 +46,25 @@ internal fun AgentScreen.stableTarget(fresh: ControlScreen?, target: ControlTarg
  * same control is in the very same place and is still the only one of its name.
  */
 internal fun ControlScreen.keepsTarget(fresh: ControlScreen?, target: ControlTarget): Boolean {
-    if (fresh == null || target.editor || !target.available || !target.clickable || target.label.isBlank()) return false
+    if (fresh == null || target.editor || !target.available || !target.clickable) return false
+    if (target.label.isBlank()) return keepsUnnamed(fresh, target)
     return canRefresh(fresh) && peerOf(target) == target && fresh.peerOf(target) == target &&
         fresh.targets.count { it.node == target.node } == 1
+}
+
+private const val ROWS_TO_KNOW_A_PAGE = 5
+
+/**
+ * Without a name only the page tells what a button is for. It has to be the very same control in the same
+ * place, on a page that can be recognised and that is still nearly the same: an advert may change, not more.
+ */
+private fun ControlScreen.keepsUnnamed(fresh: ControlScreen, target: ControlTarget): Boolean {
+    if (!canRefresh(fresh) || listOf(this, fresh).any { screen -> screen.targets.singleOrNull { it.node == target.node } != target }) return false
+    fun names(screen: ControlScreen) = screen.targets.mapNotNullTo(HashSet()) { it.label.ifBlank { null } }
+    val before = names(this)
+    val now = names(fresh)
+    val kept = before.count { it in now }
+    return kept >= ROWS_TO_KNOW_A_PAGE && kept * 10 >= before.size * 7 && kept * 10 >= now.size * 7
 }
 
 /** The same for a Search button that stays put while things move around it, on a screen without any fields. */

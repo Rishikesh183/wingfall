@@ -2,6 +2,7 @@ package app.wingfall
 
 import android.accessibilityservice.AccessibilityService
 import android.appwidget.AppWidgetHostView
+import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
@@ -10,11 +11,16 @@ import android.view.accessibility.AccessibilityNodeInfo as Node
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction as Action
 import java.text.DateFormatSymbols
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private const val MAX_NODES = 1_024
+private const val MAX_NODES = 512
 private const val MAX_TARGETS = 160
 private const val MAX_PATH = 192
 private const val COMPOSE_HOLDER = "androidx.compose.ui.viewinterop.ViewFactoryHolder"
+private const val WEB_VIEW = "android.webkit.WebView"
+/** How many boxes in each other are looked through for something that sticks out of all of them. */
+private const val MOST_BOXES = 2
 private const val TIME_LIMIT_MS = 2_000
 
 /**
@@ -34,8 +40,6 @@ internal class ControlScan(
 
     private val targets = ArrayList<ControlTarget>()
     private val natives = HashMap<ControlNode, Node>()
-    /** What the app calls unimportant for screen readers. Often a second copy of something, but sometimes the only button. */
-    private val minor = HashSet<ControlNode>()
     private val editorSizes = ArrayList<Int>()
     private val editorMarks = ArrayList<Int>()
     private var needsUser = false
@@ -52,6 +56,10 @@ internal class ControlScan(
     private val rowsWithSecrets = HashSet<SelectionCollection>()
     private val secretTabs = ArrayList<Node>()
 
+    /** The visible part of the web page that is being walked through, and everything found in one. */
+    private var web: Rect? = null
+    private val inWeb = HashSet<ControlNode>()
+
     // --- the walk
 
     fun visit(node: Node, path: String, clip: Rect, enabled: Boolean, collection: SelectionCollection? = null) {
@@ -62,6 +70,10 @@ internal class ControlScan(
         if (doubtful && !node.refresh()) throw StaleRead()
         if (!node.isVisibleToUser) {
             if (agent && node.className == COMPOSE_HOLDER) lookInside(node, path, clip, enabled)
+            else if (web != null && node.spillsInto(clip)) {
+                checkPrivacy(node)
+                visitChildren(node, path, clip, enabled && node.isEnabled, null)
+            }
             return
         }
 
@@ -79,7 +91,9 @@ internal class ControlScan(
             return
         }
         val active = enabled && node.isEnabled
-        val available = active && clip.contains(bounds)
+        // Web pages and the views they are in are rounded to whole pixels in different ways.
+        val area = if (web == null) clip else Rect(clip).apply { inset(-1, -1) }
+        val available = active && area.contains(bounds)
         val seal = if (secret || widget) id.opaqueRegion(shown.left, shown.top, shown.right, shown.bottom) else null
 
         if (tabRow != null) {
@@ -94,7 +108,16 @@ internal class ControlScan(
                 sealed += seal
             }
             selection != null -> probe(node, id, path, shown, active, available, collection, selection)
-            else -> collect(node, id, path, shown, active || enabled && node.onlyHolds(), describe(node, id, bounds, available))
+            else -> {
+                val widened = agent && active && !available && node.isClickable && !node.isEditor() &&
+                    widenedForTouch(bounds.edges(), clip.edges(), smallestTouch)
+                val outer = web
+                if (agent && outer == null && node.className == WEB_VIEW) web = Rect(shown)
+                if (web != null) inWeb += id
+                collect(node, id, path, web ?: shown, active || enabled && node.onlyHolds(),
+                    describe(node, id, bounds, available || widened), widened)
+                web = outer
+            }
         }
     }
 
@@ -114,6 +137,18 @@ internal class ControlScan(
         }
     }
 
+    /**
+     * The boxes of a web page don't cut off what is in them: a heading's box can hold a whole list that lies below it.
+     * Once such a box has scrolled out at the top, its last part may still be on screen.
+     */
+    private fun Node.spillsInto(clip: Rect, depth: Int = 0): Boolean {
+        val box = Rect().also(::getBoundsInScreen)
+        if (box.bottom > clip.top + 1 || childCount == 0) return false
+        val last = getChild(childCount - 1) ?: return false
+        nodes += last
+        return last.isVisibleToUser || depth < MOST_BOXES && last.spillsInto(clip, depth + 1)
+    }
+
     /** Compose calls the frame around an ordinary view hidden, even if the view in it can be seen. The view knows better. */
     private fun lookInside(holder: Node, path: String, clip: Rect, enabled: Boolean) {
         checkPrivacy(holder)
@@ -126,14 +161,21 @@ internal class ControlScan(
         targets += target
     }
 
-    private fun collect(node: Node, id: ControlNode, path: String, shown: Rect, active: Boolean, row: ControlTarget) {
+    private val smallestTouch = (48 * Resources.getSystem().displayMetrics.density).roundToInt()
+
+    private fun Rect.edges() = listOf(left, top, right, bottom)
+
+    /** A [widened] button is only worth offering if it has a name. */
+    private fun collect(
+        node: Node, id: ControlNode, path: String, shown: Rect, active: Boolean, described: ControlTarget, widened: Boolean
+    ) {
+        val row = if (widened && described.label.isEmpty()) described.copy(available = false) else described
         natives[id] = node
-        if (agent && !node.isImportantForAccessibility) minor += id
         val place = targets.size
         // Something with a name that can't be shared is kept too, as a nameless row that counts.
         val nameless = !row.editor && row.label.isEmpty() &&
             listOf(node.text, node.contentDescription, node.hintText).all { it.isNullOrBlank() }
-        if (!nameless || row.actionable || row.checked != null) add(row)
+        if (!nameless || row.actionable || row.checked != null) add(if (nameless || row.editor || row.label.isNotEmpty()) row else row.copy(withheld = true))
         // The insides of a field are its contents.
         if (row.editor) return
         visitChildren(node, path, shown, active, if (agent) node.singleChoice(id) else null)
@@ -147,11 +189,12 @@ internal class ControlScan(
                 val name = if (agent) cardName(inside) else null
                 // A round mark in it says whether the card is chosen, so pressing the card changes that.
                 val mark = inside.firstOrNull { it.checked != null }?.checked
-                if (name != null) targets[place] = row.copy(label = name, caption = inside.first { it.label.isNotBlank() }.node, checked = row.checked ?: mark)
+                if (name != null) targets[place] = row.copy(label = name, caption = inside.first { it.label.isNotBlank() }.node, checked = row.checked ?: mark,
+                    available = described.available)
                 return
             }
             inside.clear()
-            targets[place] = row.copy(label = caption.label, caption = caption.node)
+            targets[place] = row.copy(label = caption.label, caption = caption.node, available = described.available)
         }
     }
 
@@ -221,10 +264,11 @@ internal class ControlScan(
 
     /** The name if all of them agree and can be shared. Otherwise the control stays, but without one. */
     private fun agreedName(node: Node, given: CharSequence?): String? {
-        val names = (node.names() + given).filterNotNull().filter { it.isNotBlank() }
+        val spoken = node.contentDescription.onOneLine()
+        val names = (node.names() - node.contentDescription + spoken + given).filterNotNull().filter { it.isNotBlank() }
         // A picture shows the whole text, so a name that had to be cut doesn't make one safe.
         if (names.any { controlLabel(it) == null } && !node.hasOnlyImageTimestamp(names)) visionSafe = false
-        return agreedLabel(node.text, listOf(node.contentDescription, node.hintText, given))
+        return agreedLabel(node.text, listOf(spoken, node.hintText, given))
     }
 
     private fun describe(node: Node, id: ControlNode, bounds: Rect, available: Boolean): ControlTarget {
@@ -278,16 +322,8 @@ internal class ControlScan(
         return if (names.isEmpty()) this else map { if (it.label.lowercase() in names) it.copy(available = false) else it }
     }
 
-    /** Leaves out the second copy of a control or text that lies in the same place under the same name. */
-    private fun List<ControlTarget>.withoutCopies(): List<ControlTarget> = if (minor.isEmpty()) this else filterNot { copy ->
-        copy.node in minor && copy.label.isNotBlank() && !copy.editor && !copy.scrollable && any {
-            it.node !in minor && it.label.equals(copy.label, true) && it.available && it.clickable >= copy.clickable &&
-                (it.around(copy) || copy.around(it))
-        }
-    }
-
     fun screen(): ControlScreen {
-        val rows = targets.withoutCopies().outsideRegions(sealed).withoutSecretNames()
+        val rows = targets.outsideRegions(sealed).withoutSecretNames()
         if (agent) {
             val seen = rows.filter { it.available }.mapNotNullTo(HashSet()) { natives[it.node] }
             require(seen.containsAll(nameGivers))
@@ -331,7 +367,9 @@ internal class ControlScan(
         val now = if (target.caption == null) describe(node, target.node, bounds, true) else {
             // Its name came from inside, where something may have been added.
             val part = ControlScan(pkg, windowId, nodes, fresh = false, running = running, agent = agent) { home }
-            part.visit(node, target.node.path, bounds, true)
+            val page = windowBounds?.takeIf { target.node in inWeb }
+            part.web = page
+            part.visit(node, target.node.path, page ?: bounds, true)
             part.targets.firstOrNull()
         }
         val inTime = SystemClock.elapsedRealtime() < deadline
@@ -418,6 +456,17 @@ internal fun Node.controlName(editor: Boolean, empty: Boolean, associated: CharS
 private fun Node.actionLabel(action: Int): String? {
     val label = actionList.firstOrNull { it.id == action }?.label
     return if (label.isNullOrBlank()) null else controlLabel(label).orEmpty()
+}
+
+/**
+ * Android makes the area of a small button up to [smallest] pixels wide and high, so that a finger can hit it. That area
+ * may stick out of the row the button is in ([within]) although all of the button is on screen. Edges go from left to bottom.
+ */
+internal fun widenedForTouch(button: List<Int>, within: List<Int>, smallest: Int): Boolean = (0..1).all { side ->
+    val start = button[side]
+    val end = button[side + 2]
+    val fits = start >= within[side] && end <= within[side + 2]
+    fits || abs(end - start - smallest) <= 1 && (start + end) / 2 in within[side] until within[side + 2]
 }
 
 private fun Node.singleChoice(id: ControlNode): SelectionCollection? = collectionInfo?.let {

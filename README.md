@@ -6,6 +6,10 @@ Wingfall is an Android assistant that works across your apps. Say or type a goal
 
 > "Search Google Maps for Taj Mahal and note its rating, then Eiffel Tower, then note the first YouTube video for Telugu cooking, work out 72 × 38 in Calculator, open the Stopwatch in Clock, then tell me all the results."
 
+[![Drift plans an afternoon in Hyderabad across Google Maps and Google Search, then drafts a cricket post](docs/demo.gif)](docs/demo.mp4)
+
+**[Watch the full demo](docs/demo.mp4)** (75 seconds, no sound). Recorded on a real phone, with the working parts at 3× speed.
+
 ## What it can do
 
 - **Long tasks across apps.** It keeps notes as it goes, for up to 60 steps or 10 minutes.

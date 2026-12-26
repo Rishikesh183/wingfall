@@ -6,8 +6,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /* What the phone makes of a step that the model chose: whether it fits the goal, and whether the user has to agree. */
 
-/** A question that nobody answers for this long is taken as a no. */
-private const val ANSWER_WITHIN = 25_000L
+/**
+ * A question that nobody answers for this long is taken as a no. People leave a long task to itself, so they need time
+ * to notice; the page is checked again after they agree.
+ */
+private const val ANSWER_WITHIN = 120_000L
 
 /** Checks [proposal] against the goal and carries it out. Returns the screen if that left a fresh look at it. */
 internal suspend fun TaskRun.consider(proposal: AgentAction): AgentScreen? {
@@ -16,6 +19,7 @@ internal suspend fun TaskRun.consider(proposal: AgentAction): AgentScreen? {
     checkScope(step)
     if (step == AgentAction.Blocked) blocked()
     checkSearched(step)
+    if (leavesListUnread(step)) return null
     if (source?.let(tree::handsOff) == true && !step.worksWithoutReading()) throw Halt(R.string.agent_settings_private)
     return when (step) {
         is AgentAction.Answer -> reply(step)
@@ -99,11 +103,49 @@ private fun TaskRun.checkSearched(step: AgentAction) {
         else -> false
     }
     if (!ends || sought.verifiedOn(screen) || answersFromPicture(step)) return
-    if (step is AgentAction.Answer && wasSeen(sought)) return
+    if (step is AgentAction.Answer && (wasSeen(sought) || leftUnanswered)) return
     throw Rethink(
         if (sought.input == PendingSearch.Input.MISSING) "The app is open, but nothing was searched yet. Use its search field, or report blocked."
         else "There is no result for that search on screen. Look at the search controls, wait if it is loading, or report blocked.",
         R.string.agent_unverified)
+}
+
+/** Goals that depend on having seen every option, or on their order. */
+private val choosing = Regex("""\b(?:compare|comparison|near(?:est|by|er)?|close(?:st|r)|cheap(?:est|er)?|lowest|highest|best|better|earliest|latest|fastest|all|every)\b|दाम|सस्त|नज़दीक|नजदीक|सबसे|तुलना|దగ్గర|చౌక|తక్కువ|పోల్చ|మంచి""", RegexOption.IGNORE_CASE)
+internal fun choosesAmong(goal: String) = choosing.containsMatchIn(goal)
+
+/** The long lists on this page: at least two fifths of its height, with some rows in them. */
+private fun AgentScreen.longLists(): List<ControlTarget> {
+    val height = source.frame?.height ?: return emptyList()
+    return items.map { it.target }.filter { list ->
+        list.scrollable && list.height * 5 >= height * 2 && items.count { it.target !== list && list.around(it.target) } >= 5
+    }
+}
+
+/** More of a long list is further down. */
+internal fun AgentScreen.unreadList() = longLists().any { ScrollDirection.DOWN in it.scrollActions }
+
+/** A long list was scrolled to its last row. */
+internal fun AgentScreen.listEnds() =
+    longLists().any { ScrollDirection.UP in it.scrollActions && ScrollDirection.DOWN !in it.scrollActions }
+
+/**
+ * The best option may be further down in a list that Drift has taken notes from. The model hears that
+ * once for each app before it goes elsewhere. After that it is free to go on.
+ */
+private fun TaskRun.leavesListUnread(step: AgentAction): Boolean {
+    val pkg = source?.packageName ?: return false
+    val leaves = step is AgentAction.Answer || step is AgentAction.AppSearch || step is AgentAction.Open || step is AgentAction.Search
+    if (!leaves || !open || call != null || live || pkg !in unreadLists || pkg in listsMentioned) return false
+    if (leftUnanswered || !choosesAmong(goal)) return false
+    listsMentioned += pkg
+    traceStep("list not read to its end")
+    journal.advise("Not done yet. The list in ${appName(pkg)} that you took notes from goes on below what you have read, so a better option may be in it. " +
+        "Go back to it if it is not on screen. " +
+        "If the page can put it in an order that fits the goal, such as nearest or cheapest first, choose that and read the top. " +
+        "Otherwise read further. If the goal compares something that your notes don't have yet, such as a price, " +
+        "open the one or two best options to read it, as long as that commits to nothing. If you still leave before its end, say in the answer that you saw only part of it.")
+    return true
 }
 
 internal fun TaskRun.wasSeen(sought: PendingSearch) = seenSearch == sought.packageName to sought.query
@@ -233,6 +275,7 @@ private suspend fun TaskRun.announce(label: String) {
 }
 
 private suspend fun TaskRun.askPermission(label: String) {
+    if (leftUnanswered) unanswered()
     feed?.follow(null)
     phase = TaskRun.Phase.REVIEW
     val allowed = CompletableDeferred<Unit>()
@@ -245,7 +288,22 @@ private suspend fun TaskRun.askPermission(label: String) {
             reject = { if (call == null) service.showHandle() else finish(text(R.string.talk_declined), DriftMood.PAUSED) },
             approve = allow)
     }
-    withTimeoutOrNull(ANSWER_WITHIN) { allowed.await() } ?: throw Halt(R.string.preview_expired)
+    withTimeoutOrNull(ANSWER_WITHIN) { allowed.await() } ?: unanswered()
+}
+
+/**
+ * No answer means no, so the step is not carried out. What was found so far should not be lost with it, so a task with
+ * notes goes on without that step. Nobody seems to be there, so it does not wait for an answer again either.
+ */
+private fun TaskRun.unanswered(): Nothing {
+    service.voiceReview.cancel()
+    val goesOn = open && call == null && !live && notes.all.isNotEmpty()
+    if (!goesOn) throw Halt(R.string.preview_expired)
+    leftUnanswered = true
+    traceStep("question left unanswered")
+    throw Rethink("The user did not answer, so this step was not done. They seem to be away, so no step that needs their OK is possible now. Do what else the goal needs " +
+        "without it, or answer from your notes now. Say in the answer what you could not check, and that it needs the user's OK.",
+        R.string.preview_expired)
 }
 
 /** What the user agreed to must still be what is on screen. */

@@ -112,4 +112,124 @@ class SafetyTest {
         assertEquals(Decision.DIRECT, decide("Sort by"))
         assertEquals(Decision.REVIEW, decide("Location sharing"))
     }
+
+    @Test fun `narrowing a list down needs no yes but nothing else gets through with it`() {
+        val goal = "Find a cheap mouse"
+        assertEquals(Decision.DIRECT, tap("Apply the filter 4 Stars and Up to narrow results", goal))
+        assertEquals(Decision.REVIEW, tap("Apply the filter Prime to narrow results", goal, checked = false))
+        assertEquals(Decision.REVIEW, tap("Apply for this job", goal))
+        assertEquals(Decision.REVIEW, tap("Turn on location to narrow results", goal))
+        assertEquals(Decision.MANUAL, tap("Apply the filter and pay", goal))
+    }
+
+    @Test fun `only calculator keys are pressed without a yes`() {
+        val digits = (0..9).map { button("$it", row = it) }
+        val signs = listOf("Plus", "Minus", "Equals").mapIndexed { row, name -> button(name, "app:id/key_add", row = 10 + row) }
+        fun decide(key: ControlTarget, vararg others: ControlTarget) =
+            AgentItem(1, key.label, key).tapDecision("Work out a sum", screen = screenOf(key, *others))
+        val clear = button("Clear", row = 20)
+        val pad = digits.toTypedArray()
+        assertEquals(Decision.DIRECT, decide(clear, *pad, *signs.toTypedArray()))
+        assertEquals(Decision.DIRECT, decide(signs[0], *pad, *signs.drop(1).toTypedArray()))
+        assertEquals(Decision.REVIEW, decide(button("Clear history", row = 20), *pad, *signs.toTypedArray()))
+        // A dialler or a PIN pad has the digits, but no signs.
+        assertEquals(Decision.REVIEW, decide(clear, *pad))
+        assertEquals(Decision.MANUAL, decide(button("Pay", row = 20), *pad, *signs.toTypedArray()))
+    }
+
+    @Test fun `a filter on a page of results does not open the search`() {
+        assertFalse(button("4 Stars and Up", "app:id/search_filter").opensSearch())
+        assertTrue(button("Search", "app:id/header").opensSearch())
+        assertTrue(button("", "app:id/search").opensSearch())
+    }
+
+    @Test fun `an empty field may come and go but typed text may not change`() {
+        fun page(sizes: List<Int>, marks: List<Int>) = screenOf(button("7")).copy(editorSizes = sizes, editorMarks = marks)
+        val empty = page(listOf(0), listOf(0))
+        val typed = page(listOf(3), listOf(41))
+        assertTrue(page(emptyList(), emptyList()).keepsText(empty))
+        assertTrue(typed.keepsText(page(listOf(0, 3), listOf(0, 41))))
+        assertFalse(empty.keepsText(typed))
+        assertFalse(typed.keepsText(empty))
+        assertFalse(typed.keepsText(page(listOf(3), listOf(42))))
+        assertFalse(empty.keepsText(empty.copy(packageName = "another.app")))
+    }
+
+    @Test fun `a button without a name is always the user's decision`() {
+        val hidden = button("").copy(top = 500, bottom = 600)
+        fun decide(vararg others: ControlTarget): Decision {
+            val screen = screenOf(hidden, *others)
+            return screen.forAgent("Shop").items.single { it.isUnnamed }.tapDecision("Tap it", screen = screen, trusted = true)
+        }
+        assertEquals(Decision.REVIEW, decide(button("Trailer")))
+        assertEquals(Decision.MANUAL, decide(button("Total ₹300")))
+        // Something readable in the same place already stands for it.
+        val named = button("Search").copy(top = 490, bottom = 610)
+        assertTrue(screenOf(hidden, named).forAgent("Shop").items.none { it.isUnnamed })
+        // A name that is kept private is not the same as no name.
+        assertTrue(screenOf(hidden.copy(withheld = true), button("Trailer")).forAgent("Shop").items.none { it.isUnnamed })
+        val secret = button("").copy(top = 510, bottom = 590, clickable = false, withheld = true)
+        assertTrue(screenOf(hidden, secret).forAgent("Shop").items.none { it.isUnnamed })
+    }
+
+    @Test fun `a list that goes on below is noticed`() {
+        val list = button("").copy(clickable = false, bottom = 2000, scrollActions = mapOf(ScrollDirection.DOWN to 1))
+        fun page(list: ControlTarget) = screenOf(list, *Array(6) { button("Place $it", row = it + 1) })
+            .copy(frame = WindowGeometry(0, 0, 500, 2300)).forAgent("Films")
+        assertTrue(page(list).unreadList())
+        assertFalse(page(list.copy(scrollActions = mapOf(ScrollDirection.UP to 1))).unreadList())
+        assertTrue(choosesAmong("Which theatre is nearest?"))
+        assertFalse(choosesAmong("Open the calculator"))
+        assertFalse(choosesAmong("Tell me which of the two museums to visit"))
+    }
+
+    @Test fun `opening the very thing that was looked for makes typing it unnecessary`() {
+        val search = PendingSearch("shop", "Red Lamp", input = PendingSearch.Input.MISSING)
+        assertTrue(search.foundWithout("Red lamp · 14 sold", "shop"))
+        assertFalse(search.foundWithout("Red lamp shade", "shop"))
+        assertFalse(search.foundWithout("Red lamp", "other"))
+        assertFalse(search.copy(resultsOnly = true).foundWithout("Red lamp", "shop"))
+    }
+
+    @Test fun `a search that can be started is no time for guessing at buttons`() {
+        val page = screenOf(button("Search")).forAgent("Shop")
+        val search = PendingSearch(page.source.packageName, "Red Lamp", input = PendingSearch.Input.MISSING)
+        assertTrue(page.offersSearch(search))
+        assertFalse(page.offersSearch(null))
+        assertFalse(page.offersSearch(search.copy(input = PendingSearch.Input.TYPED)))
+        assertFalse(screenOf(button("Offers")).forAgent("Shop").offersSearch(search))
+    }
+
+    @Test fun `a small button that Android made larger is not cut off`() {
+        val row = listOf(68, 794, 1012, 1102)
+        assertTrue(widenedForTouch(listOf(68, 978, 368, 1113), row, 135))
+        assertTrue(widenedForTouch(listOf(917, 755, 1052, 890), row, 135))
+        // Really cut off: a taller card, or a button that is mostly somewhere else.
+        assertFalse(widenedForTouch(listOf(68, 900, 368, 1300), row, 135))
+        assertFalse(widenedForTouch(listOf(68, 1050, 368, 1185), row, 135))
+    }
+
+    @Test fun `a card described in several lines keeps its name`() {
+        assertEquals("Obsidian · Dynalist Inc.", controlLabel("Obsidian\nDynalist Inc.\n".onOneLine()))
+        assertNull(controlLabel("Obsidian\u202e\nDynalist".onOneLine()))
+        assertNull(controlLabel("Obsidian\nPassword".onOneLine())?.takeIf { privateControl(it) })
+        assertEquals("Obsidian", "Obsidian".onOneLine())
+    }
+
+    @Test fun `a round mark belongs to the card it is in`() {
+        val mark = button("", checked = false)
+        val texts = listOf("Distance", "Show nearest first").mapIndexed { row, text -> button(text, row = row + 1).copy(clickable = false) }
+        assertEquals("Distance · Show nearest first", cardName(listOf(mark) + texts))
+    }
+
+    @Test fun `a yes for a button without a name survives an advert but not another page`() {
+        val hidden = button("").copy(top = 500, bottom = 600)
+        val rows = List(8) { button("Row $it", row = it + 1) }
+        val page = screenOf(hidden, *rows.toTypedArray())
+        fun after(vararg others: ControlTarget) = page.copy(targets = listOf(hidden, *others))
+        val advert = (rows.dropLast(1) + button("Another offer", row = 9)).toTypedArray()
+        assertTrue(page.keepsTarget(after(*advert), hidden))
+        assertFalse(page.keepsTarget(after(*Array(8) { button("Other $it", row = it + 1) }), hidden))
+        assertFalse(page.keepsTarget(page.copy(targets = listOf(hidden.copy(top = 510)) + rows), hidden))
+    }
 }

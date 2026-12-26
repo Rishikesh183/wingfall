@@ -97,6 +97,10 @@ private fun String.withoutPrices() = replace(price, "price")
 
 internal fun hasHiddenCharacters(text: String) = hidden.containsMatchIn(text)
 
+/** Shops describe a card in several lines: the name, the maker, the price. Written in one line, nothing in it is hidden. */
+internal fun CharSequence?.onOneLine(): CharSequence? =
+    if (this !is String || '\n' !in this) this else lines().map(String::trim).filter(String::isNotEmpty).joinToString(" · ")
+
 /** The label, trimmed, if it may be shown to a model. */
 internal fun controlLabel(value: CharSequence?): String? {
     val plain = value != null && value.length in 1..MAX_LABEL && !(value is Spanned && value.hasAmbiguousFormatting())
@@ -183,7 +187,7 @@ internal fun controlCaption(children: List<ControlTarget>): ControlTarget? {
  */
 internal fun cardName(children: List<ControlTarget>): String? {
     val (marks, texts) = children.partition { it.checked != null && it.label.isBlank() }
-    val plain = marks.size <= 1 && texts.size in 2..6 && marks.none { it.actionable || it.editor } && texts.all {
+    val plain = marks.size <= 1 && texts.size in 2..6 && marks.none { it.editor || it.scrollable } && texts.all {
         !it.actionable && !it.editor && it.checked == null && it.available && it.label.isNotBlank()
     }
     return if (plain) shortenedLabel(texts.joinToString(" · ") { it.label }) else null

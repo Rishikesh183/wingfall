@@ -1,6 +1,9 @@
 package app.wingfall
 
 internal const val AGENT_MAX_ITEMS = 64
+/** A button that doesn't say what it is. Some apps keep that from every app like this one. */
+internal const val UNNAMED = "Unnamed button"
+private const val MOST_UNNAMED = 6
 private const val UNKNOWN_APP = "Current app"
 
 private val canvasName =
@@ -8,6 +11,8 @@ private val canvasName =
 
 /** One numbered row of what a model gets to see. */
 internal data class AgentItem(val id: Int, val label: String, val target: ControlTarget) {
+    val isUnnamed get() = label == UNNAMED && target.label.isEmpty()
+
     /** A large, empty surface to draw on. */
     val canvas get() = target.run {
         available && !editor && !actionable && checked == null && width >= 160 && height >= 160
@@ -81,7 +86,15 @@ internal fun ControlScreen.forAgent(app: String): AgentScreen {
         target.editable -> "Empty field"
         else -> null
     }
-    val rows = targets.asSequence().mapNotNull { target -> name(target)?.let { it to target } }.take(AGENT_MAX_ITEMS)
+    /** Only if nothing readable is in the same place, which would say what it is or be a second copy of it. */
+    fun unnamed(target: ControlTarget) = target.available && target.clickable && !target.editor && !target.scrollable &&
+        target.checked == null && target.label.isEmpty() && !target.withheld && target.width >= 48 && target.height >= 48 &&
+        targets.none { it !== target && it.touches(target) && (it.label.isNotEmpty() || it.withheld) }
+    val unknown = targets.filter(::unnamed).take(MOST_UNNAMED).mapTo(HashSet()) { it.node }
+    val rows = targets.asSequence().mapNotNull { target ->
+        val name = name(target) ?: if (target.node in unknown) UNNAMED else null
+        name?.let { it to target }
+    }.take(AGENT_MAX_ITEMS)
         .mapIndexed { index, (label, target) -> AgentItem(index + 1, label, target) }.toList()
     return AgentScreen(this, controlLabel(app) ?: UNKNOWN_APP, rows)
 }

@@ -89,10 +89,13 @@ internal suspend fun TaskRun.reply(answered: AgentAction.Answer): Nothing {
         now.previewRows(scope)?.takeIf(page::sameRows) ?: throw Halt(R.string.agent_focus)
     } else now.forAgent(page.app)
     val sought = search
-    val lost = sought != null && !sought.verifiedOn(current) && !wasSeen(sought) && !answersFromPicture(answered)
+    val lost = sought != null && !sought.verifiedOn(current) && !wasSeen(sought) &&
+        !answersFromPicture(answered) && !leftUnanswered
     val moved = plannedWithImage && page.source != now || !page.sameRows(current)
     // A feed with a playing video never holds still. After one more look, the answer is about what was seen.
-    if (lost || moved && (movingAnswers++ == 0 || scope != null)) {
+    // An answer from the notes of a longer task doesn't depend on an advert on the last page either.
+    val fromNotes = open && scope == null && notes.all.isNotEmpty()
+    if (lost || moved && !fromNotes && (movingAnswers++ == 0 || scope != null)) {
         throw Rethink("The screen changed. Answer from the rows as they are now.", R.string.agent_focus)
     }
     if (!moved && !isValidAnswer(answered, current)) throw Halt(R.string.agent_focus)

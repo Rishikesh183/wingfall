@@ -23,6 +23,8 @@ internal data class ControlTarget(
     val scrollActions: Map<ScrollDirection, Int> = emptyMap(),
     /** The text inside a nameless button that gave it its label. */
     val caption: ControlNode? = null,
+    /** It has a name, but one that Drift keeps to itself. */
+    val withheld: Boolean = false,
     val draggable: Boolean = false, val editorFocused: Boolean = false,
     /** What the app itself says pressing or holding will do. */
     val clickAction: String? = null, val holdAction: String? = null

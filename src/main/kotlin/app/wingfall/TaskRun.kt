@@ -34,7 +34,11 @@ internal sealed class Turnaround : RuntimeException() {
 }
 
 /** The task cannot go on. [reason] is what the user gets to read. */
-internal class Halt(val reason: Int) : Turnaround()
+internal class Halt(val reason: Int) : Turnaround() {
+    init {
+        if (BuildConfig.DEBUG) traceStep("halt at " + Throwable().stackTrace.drop(1).take(4).joinToString { "${it.fileName}:${it.lineNumber}" })
+    }
+}
 
 /** This step did not work out. The model hears [advice] and picks another one. */
 internal class Rethink(val advice: String, val reason: Int = R.string.agent_stuck) : Turnaround()
@@ -155,6 +159,15 @@ internal class TaskRun(
 
     /** A page that Drift's own tap led to and that can't be read. The user has typed nothing there. */
     var closedByTap: SelectionSource? = null
+    /** Apps with a list that something was noted from but that goes on, and those the model was told about. */
+    val unreadLists = HashSet<String>()
+    val listsMentioned = HashSet<String>()
+    /** How often a page changed while its picture was taken, since the last answer of the model. */
+    var unsettledLooks = 0
+    /** The user did not react to a question in this task. */
+    var leftUnanswered = false
+    /** Apps in which a button without a name was already passed over for the search. */
+    val searchPreferred = HashSet<String>()
     private var closedPages = 0
     private var popups = 0
 
@@ -319,7 +332,20 @@ internal class TaskRun(
         if (!model.config.isValid) return
         if (model.config.isRealtime && channel == null) channel = model.connectRealtime()
         if (!vision && !live) return
-        val lost = { if (observing || live) halt(R.string.agent_focus) else feed?.follow(null) ?: Unit }
+        val lost = {
+            // Until a step is chosen only the picture is lost. The page may still be filling itself in, or the app has put a
+            // popup of its own on top. Whether the user typed or left is then checked as for any other change.
+            val undone = !live && (phase == Phase.OBSERVING || phase == Phase.PLANNING)
+            if ((observing || live) && !undone) halt(R.string.agent_focus)
+            else {
+                traceStep("picture feed dropped phase=$phase")
+                feed?.follow(null)
+                if (phase == Phase.PLANNING) {
+                    recheckSoon()
+                    checkWindow()
+                }
+            }
+        }
         feed = LiveFeed(service, model, channel.takeIf { live }, lost, task = true)
     }
 
@@ -378,7 +404,9 @@ internal class TaskRun(
         traceStep("retry turn=${journal.turns} phase=$phase cause=${service.resources.getResourceEntryName(problem.reason)}")
         if (directControl) throw Halt(problem.reason)
         lastIssue = problem.reason
-        if (!journal.retry(problem.advice)) giveUpOrAsk(problem.reason)
+        // That nobody was there to answer is not a mistake of the model.
+        if (leftUnanswered && problem.reason == R.string.preview_expired) journal.advise(problem.advice)
+        else if (!journal.retry(problem.advice)) giveUpOrAsk(problem.reason)
         if (!observing) service.watchContent(false)
         ink.clear()
         phase = Phase.OBSERVING

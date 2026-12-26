@@ -12,6 +12,7 @@ internal const val BUSY_SCREEN = 12_000L
 internal const val CLOSED_SCREEN = 1_200L
 private const val FULL_PAGE = 10
 private const val RESULTS_LOAD = 2_000L
+private const val MOST_UNSETTLED_LOOKS = 4
 
 // ---- The first step
 
@@ -162,6 +163,7 @@ private suspend fun TaskRun.meet(page: AgentScreen, mayWaitForPicture: Boolean =
         return think(null)
     }
     screen = page
+    if (page.listEnds()) unreadLists -= page.source.packageName
     noticeResults(page)
     if (quick && call == null && localShortcuts && (journal.turns == 0 || directControl)) {
         val control = page.quickControl(goal)
@@ -245,6 +247,19 @@ private suspend fun TaskRun.takePicture(mask: HeaderMask?, mayWait: Boolean): Sh
     return shot.await()
 }
 
+/**
+ * The page was still loading while its picture was taken, so a search box may have appeared. The picture is
+ * dropped and nothing was pressed, so the page is looked at afresh, but not forever.
+ */
+private suspend fun TaskRun.lookAgain(): AgentScreen? {
+    if (!open || call != null || ++unsettledLooks > MOST_UNSETTLED_LOOKS) throw Halt(R.string.agent_focus)
+    traceStep("page still loading, look again=$unsettledLooks")
+    screen = null
+    delay(400)
+    hold()
+    return null
+}
+
 /** Adds a picture to the turn, if the screen is safe to show and still the same after it was taken. */
 private suspend fun TaskRun.lookAtPicture(page: AgentScreen, retry: Boolean): AgentScreen? {
     val mask = page.searchMask(search, goal)
@@ -259,7 +274,7 @@ private suspend fun TaskRun.lookAtPicture(page: AgentScreen, retry: Boolean): Ag
         delay(550)
         hold()
         val now = readHere { tree.agentObservation(origin, running = ::valid)?.screen }
-        if (now == null || !page.source.canRefresh(now)) throw Halt(R.string.agent_focus)
+        if (now == null || !page.source.canRefresh(now)) return lookAgain()
         return meet(now.forAgent(page.app), mayWaitForPicture = false)
     }
     hold()
@@ -267,7 +282,7 @@ private suspend fun TaskRun.lookAtPicture(page: AgentScreen, retry: Boolean): Ag
     val second = readHere { tree.agentObservation(origin, running = ::valid) } ?: throw Halt(R.string.agent_private)
     val now = second.screen
     if (now.requiresPerson()) throw Halt(R.string.agent_challenge)
-    if (!page.source.canRefresh(now)) throw Halt(R.string.agent_focus)
+    if (!page.source.canRefresh(now)) return lookAgain()
     val sameHeader = mask != null && now.headerMask == mask && page.source.stillMatches(now)
     if (!second.retried && (sameHeader || page.canShareImage(now))) return think(image)
     screen = now.forAgent(page.app)
@@ -290,6 +305,7 @@ private suspend fun TaskRun.think(image: String?): AgentScreen? {
         pauseButton, clicked = ::pause)
 
     val sketch = Sketch(this)
+    unsettledLooks = 0
     val result = send(turnFor(image), sketch)
     val changed = result.action != null && (result.action !is AgentAction.Draw || result.action.canvas != null)
     if (sketch.started && changed) {
@@ -374,6 +390,7 @@ private suspend fun TaskRun.noStep(result: PlannerResult, painted: Boolean): Age
 
 private fun TaskRun.remember(note: String) {
     notes.add(note)
+    screen?.takeIf { it.unreadList() }?.let { unreadLists += it.source.packageName }
     traceStep("noted count=${notes.all.size}")
     // A fact from the page of a search shows that its results were seen, whatever they look like.
     val sought = search ?: return

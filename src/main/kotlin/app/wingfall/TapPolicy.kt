@@ -71,11 +71,26 @@ private val justLooking = Regex(
         "multiplication|division|addition|subtraction|percent(?:age)?|brackets|parenthes[ie]s|calculation|" +
         "主页|首页|返回|上一页|下一页|更多|搜索", RegexOption.IGNORE_CASE)
 
+private val sumKey = Regex(
+    """[+×÷=−\-*/]|plus|minus|add|subtract|multiply|times|divide(?: by)?|equals?|addition|subtraction|multiplication|division""",
+    RegexOption.IGNORE_CASE)
+private val calculatorKey = Regex("""${sumKey.pattern}|[0-9.()%]|c|ac|(?:all )?clear|backspace|decimal point|point|percent(?:age)?|brackets|parenthes[ie]s""",
+    RegexOption.IGNORE_CASE)
+
+/** All ten digits and signs to calculate with. A keypad for calls or PINs has no such signs. */
+private fun ControlScreen.isCalculator(): Boolean {
+    val keys = targets.filter { it.clickable && !it.editor }.map { it.label }
+    return ('0'..'9').all { it.toString() in keys } && keys.count(sumKey::matches) >= 3
+}
+
 /** These only put a list in another order or show more of it, whatever they are made of. */
 private val rearranges = Regex(
     "sort(?: by)?|sort (?:&|and) filters?|filters?|(?:show|view|see|load) (?:more|all)(?: (?:buses|results|options))?|" +
         "(?:cheapest|fastest|earliest|lowest price|price)(?: first)?|price ?[:\\-(]? ?low(?:est)? (?:to high(?:est)?|first)\\)?|" +
         "(?:early|late) departure|departure(?: time)?", RegexOption.IGNORE_CASE)
+
+/** The spoken name of a filter often says what it does, such as "Apply the filter Under 500 to narrow results". */
+private val narrows = Regex("""(?:apply|select) (?:the |this )?filter\b.*""", RegexOption.IGNORE_CASE)
 
 /** In "Call history" and the like, the first word is a thing and not something to do. */
 private val nounInTitle = Regex("""\b(?:call|order|purchase|transfer)(?= (?:details|history|overview)$)""")
@@ -149,6 +164,12 @@ internal fun AgentItem.tapDecision(
     typed: String? = null, trusted: Boolean = false
 ): Decision {
     val works = if (hold) target.longClickable else target.clickable
+    if (isUnnamed) return when {
+        !works || !target.available || hold -> Decision.MISSING
+        target.node.role.riskyControl() || screen == null || screen.targets.any { takesSeats.containsMatchIn(it.label) } -> Decision.MANUAL
+        // Nobody can tell what it does but the user, who sees it.
+        else -> Decision.REVIEW
+    }
     if (!works || !target.available || target.editor || target.label != label) return Decision.MISSING
     val role = target.node.role
     val result = !hold && results != null && target.checked == null && label.isResultFor(results, 1)
@@ -158,6 +179,8 @@ internal fun AgentItem.tapDecision(
     // Choosing a seat can hold it for a while, so that is left to the user.
     if (seat.matches(label) && screen?.targets?.any { seatMap.containsMatchIn(it.label) } == true) return Decision.MANUAL
     if (trusted && !hold && opensShowTimes(goal, screen)) return Decision.DIRECT
+    // Its keys change nothing but the sum, whatever the app calls them inside.
+    if (!hold && target.checked == null && calculatorKey.matches(label) && screen?.isCalculator() == true) return Decision.DIRECT
     if (text.riskyControl()) {
         // A real tab may have a risky word in its hidden name, for it only opens a page.
         val harmless = !hold && target.caption == null && !"$label ${role.replace(nounInTitle, "")}".riskyControl() &&
@@ -173,6 +196,7 @@ internal fun AgentItem.tapDecision(
     return when {
         trusted && !hold && (clearsSearch.matches(name) || typed != null && name.equals("clear", true) &&
             screen?.targets?.count { it.editor } == 1) -> Decision.DIRECT
+        !hold && target.checked == null && narrows.matches(name) && !changesSomething(role) -> Decision.DIRECT
         hold || target.checked != null || changesSomething("$name $role") -> Decision.REVIEW
         target.isSearchControl() && (target.caption == null || searchPrompt.containsMatchIn(label)) -> Decision.DIRECT
         asked -> Decision.DIRECT
