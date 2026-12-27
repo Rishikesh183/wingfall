@@ -6,9 +6,9 @@ Wingfall is an Android assistant that works across your apps. Say or type a goal
 
 > "Search Google Maps for Taj Mahal and note its rating, then Eiffel Tower, then note the first YouTube video for Telugu cooking, work out 72 × 38 in Calculator, open the Stopwatch in Clock, then tell me all the results."
 
-[![Drift plans an afternoon in Hyderabad across Google Maps and Google Search, then drafts a cricket post](docs/demo.gif)](docs/demo.mp4)
+[![Drift finds a mouse on Amazon, asks before adding it to the cart and looks up a review on YouTube, then compares cinemas on BookMyShow and District](docs/demo.gif)](docs/demo.mp4)
 
-**[Watch the full demo](docs/demo.mp4)** (75 seconds, no sound). Recorded on a real phone, with the working parts at 3× speed.
+**[Watch the full demo](docs/demo.mp4)** (2 min 16 s, no sound): planning an afternoon, shopping, picking a movie show and drafting a news post. Recorded on a real phone, with the working parts at 3× speed, waiting cut and private details blurred.
 
 ## What it can do
 

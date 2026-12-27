@@ -227,13 +227,14 @@ internal class ControlTree(private val service: AccessibilityService) {
      */
     fun agentPerform(
         source: SelectionSource, target: ControlTarget, step: ControlStep, observed: ControlScreen,
-        searchButton: Boolean = false, targetOnly: Boolean = false, running: () -> Boolean
+        searchButton: Boolean = false, targetOnly: Boolean = false, finger: ((Int, Int) -> Boolean?)? = null,
+        running: () -> Boolean
     ): AgentDispatch {
         var moving = false
         // Asked right before something is sent. After that a failure is no longer harmless.
         var attempted = false
         val result = inspect(source, agent = true, running = running, moved = { moving = true }) { now, scan ->
-            tryStep(now, scan, target, step, observed, searchButton, targetOnly, running) {
+            tryStep(now, scan, target, step, observed, searchButton, targetOnly, finger, running) {
                 attempted = true
                 inPlace(source, running)
             }
@@ -249,7 +250,7 @@ internal class ControlTree(private val service: AccessibilityService) {
 
     private fun tryStep(
         now: ControlScreen, scan: ControlScan, target: ControlTarget, step: ControlStep, observed: ControlScreen,
-        searchButton: Boolean, targetOnly: Boolean, running: () -> Boolean, ready: () -> Boolean
+        searchButton: Boolean, targetOnly: Boolean, finger: ((Int, Int) -> Boolean?)?, running: () -> Boolean, ready: () -> Boolean
     ): AgentDispatch {
         val plainTap = step is ControlStep.Tap && !step.hold
         val same = observed.stillMatches(now) || plainTap &&
@@ -264,7 +265,7 @@ internal class ControlTree(private val service: AccessibilityService) {
         return when {
             !same -> AgentDispatch.Changed(now)
             possible && now.targets.singleOrNull { it.node == target.node } == target &&
-                scan.perform(target, step, running, ready) -> AgentDispatch.Sent
+                scan.perform(target, step, running, ready, finger) -> AgentDispatch.Sent
             else -> AgentDispatch.Rejected
         }
     }

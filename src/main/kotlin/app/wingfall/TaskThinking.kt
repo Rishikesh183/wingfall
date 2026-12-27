@@ -207,7 +207,7 @@ private fun TaskRun.awaitsSearchBox(page: AgentScreen): Boolean {
 
 private fun TaskRun.nextSearchStep(page: AgentScreen): AgentAction? {
     val sought = search ?: return null
-    val step = page.searchStep(goal, sought)
+    val step = page.searchStep(goal, sought, trusted = service.opensFreely)
     if (BuildConfig.DEBUG) {
         val fields = page.source.targets.filter { it.editor }
         val controls = page.source.targets.filter { it.isSearchControl() }
@@ -226,7 +226,7 @@ private suspend fun TaskRun.confirmResults(page: AgentScreen): Nothing {
     val query = search?.query.orEmpty()
     phase = TaskRun.Phase.CHECKING
     val now = readHere { tree.agentSnapshot(origin, ::valid) }
-    if (now == null || !page.source.canRefresh(now)) throw Halt(R.string.agent_focus)
+    if (now == null || !page.source.canRefresh(now) && !page.source.keepsText(now)) throw Halt(R.string.agent_focus)
     if (search?.verifiedOn(now.forAgent(page.app)) != true) {
         throw Rethink("The search is not the same any more. Check the results that are shown now.", R.string.agent_unverified)
     }
@@ -291,6 +291,13 @@ private suspend fun TaskRun.lookAtPicture(page: AgentScreen, retry: Boolean): Ag
 
 // ---- Asking the model
 
+/** Results of the user's own search, in case the goal goes on to ask for more about one of them. */
+private fun TaskRun.rememberNames() {
+    val page = screen ?: return
+    val sought = search?.takeIf { it.packageName == page.source.packageName } ?: return
+    if (open && !service.keepsPrivateThings(sought.packageName)) found.remember(goal, sought.query, page.items.map { it.label })
+}
+
 private suspend fun TaskRun.think(image: String?): AgentScreen? {
     hold()
     countTurn()
@@ -301,6 +308,7 @@ private suspend fun TaskRun.think(image: String?): AgentScreen? {
     // Without a view of the screen the live channel must not get one either.
     feed?.follow(if (observing && screen != null) source?.takeUnless(tree::handsOff)?.windowId else null)
     screen?.let { journal.rememberSelection(it, goal, namedApps) }
+    rememberNames()
     strip.update(DriftMood.THINKING, heading, text(if (plannedWithImage) R.string.agent_seeing else R.string.agent_thinking),
         pauseButton, clicked = ::pause)
 
@@ -313,7 +321,7 @@ private suspend fun TaskRun.think(image: String?): AgentScreen? {
     }
     val action = result.action ?: return noStep(result, painted = sketch.started)
     if (result.note != null && open) remember(result.note)
-    return consider(action)
+    return consider(action.unfinished(collected = open && notes.all.isNotEmpty()))
 }
 
 private fun TaskRun.turnFor(image: String?): AgentTurn {

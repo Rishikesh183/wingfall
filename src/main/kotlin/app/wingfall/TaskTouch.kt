@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val EFFECT_WITHIN = 4_500L
 /** A busy app may offer its Search key a little late. */
 private const val SEARCH_KEY_WITHIN = 2_500L
+private const val MOST_EXTRA_TAPS = 2
 
 // ---- One control
 
@@ -174,8 +175,23 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
         run.pendingClick = true
         run.phase = Phase.CHECKING
         run.feed?.follow(null)
-        val result = run.read {
-            run.tree.agentPerform(origin, row.target, control, view.source, opensSearch, move.plainTap, run::valid)
+        var result: AgentDispatch
+        var tries = 0
+        while (true) {
+            var touched = false
+            val press = if (move.plainTap) run.service.fingerPress(origin, run.strip.bounds) else null
+            val finger = press?.let { { x: Int, y: Int -> it(x, y).also { sent -> touched = sent == true } } }
+            result = run.read {
+                run.tree.agentPerform(origin, row.target, control, view.source, opensSearch, move.plainTap, finger, run::valid)
+            }
+            if (touched) {
+                traceStep("pressed like a finger")
+                delay(120)
+            }
+            // Nothing was sent, because the page moved while it was read or took too long. The model couldn't do better.
+            if (result != AgentDispatch.Unsettled || !move.plainTap || ++tries > MOST_EXTRA_TAPS) break
+            delay(200)
+            run.hold()
         }
         traceStep("dispatch row=${row.id} result=${result.javaClass.simpleName}")
         if (result != AgentDispatch.Sent) {
@@ -213,6 +229,8 @@ private class Touch(private val run: TaskRun, private val move: Move, fromLaunch
             // A page that can't be read for a moment, as while an advert closes, is simply looked at again.
             is AgentAction.Tap -> sameFields || now != null && before.source.keepsText(now) || now == null && run.focused() || directTap && before.canReplan(now, target)
             is AgentAction.Point -> directPoint && before.canReplan(now, target)
+            // A search page slides into place with its keyboard. While every field is empty, nobody has typed anything.
+            is AgentAction.Type -> now != null && before.source.keepsText(now) && now.editorSizes.all { it == 0 }
             is AgentAction.Scroll -> now == null || !now.requiresPerson() && now.packageName == before.source.packageName
             else -> false
         }
@@ -366,10 +384,13 @@ private fun TaskRun.nothingHappened(before: AgentScreen, deed: Deed): Nothing {
 }
 
 private fun TaskRun.noticeTyped(now: SelectionSource, entry: VerifiedEntry) {
+    if (entry.target.isSearchControl()) journal.searched(now.packageName)
     val sought = search ?: return
-    val searches = sought.packageName == now.packageName && sought.query.equals(entry.text, true) &&
-        (sought.openedSearch || entry.target.isSearchControl())
-    if (searches) search = sought.copy(input = PendingSearch.Input.TYPED)
+    val same = sought.query.equals(entry.text, true)
+    val searches = sought.packageName == now.packageName && (entry.target.isSearchControl() || same && sought.openedSearch)
+    // With other words than planned, those are what is searched for now.
+    if (searches && sought.web == null) search = sought.copy(query = entry.text, input = PendingSearch.Input.TYPED)
+    else if (searches && same) search = sought.copy(input = PendingSearch.Input.TYPED)
 }
 
 private suspend fun TaskRun.accept(

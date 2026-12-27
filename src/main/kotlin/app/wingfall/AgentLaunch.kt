@@ -127,11 +127,11 @@ private const val MAPS = "com.google.android.apps.maps"
 
 /**
  * [goal] is the whole task and [said] what the user themselves said. Something they named opens at once,
- * and anything else asks first. Null if the step doesn't fit this phone or the request.
+ * and anything else asks first. A [trusted] search may put the user's words in another order. Null if the step doesn't fit this phone or the request.
  */
 internal fun Context.agentLaunch(
     goal: String, action: AgentAction.Launch, apps: List<LaunchableApp>, searchDecision: Decision?,
-    quickHandoff: Boolean = false, said: String = goal
+    quickHandoff: Boolean = false, said: String = goal, trusted: Boolean = false
 ): AgentLaunch? = when (action) {
     is AgentAction.Settings -> settingsLaunch(goal, action.page, quickHandoff)
     is AgentAction.DefaultApp -> defaultLaunch(action.handler, apps, goal, action.launchOnly && quickHandoff)
@@ -139,7 +139,8 @@ internal fun Context.agentLaunch(
         if (isSettingsName(action.app)) settingsLaunch(goal, SettingsPage.GENERAL, false)
         else apps.uniqueApp(action.app)?.let { app -> appLaunch(app, app.entry(), directIf(said.supplies(app.label))) }
     is AgentAction.AppSearch -> apps.uniqueApp(action.app)?.let { app ->
-        val asked = said.supplies(app.label) && said.supplies(action.query) && !privateControl(action.query)
+        val own = said.supplies(action.query) || trusted && said.hasWordsOf(action.query)
+        val asked = said.supplies(app.label) && own && !privateControl(action.query)
         if (asked) appLaunch(app, searchInside(app, action.query) ?: app.entry(), Decision.DIRECT) else null
     }
     is AgentAction.Search -> searchDecision?.takeIf { it == Decision.DIRECT || it == Decision.REVIEW }?.let { decision ->

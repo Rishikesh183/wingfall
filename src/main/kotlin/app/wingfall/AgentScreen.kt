@@ -77,6 +77,22 @@ internal data class AgentScreen(val source: ControlScreen, val app: String, val 
     fun fingerprint() = listOf(source.packageName, source.editorSizes, items.map { it.label to it.flags() }).hashCode()
 }
 
+private val rowWord = Regex("""[\p{L}\p{M}\p{N}]+""")
+
+/**
+ * Web pages often list a button and then the text inside it. On a page with too many rows those copies
+ * would push out what comes last, which is where the button to go on usually is.
+ */
+private fun List<Pair<String, ControlTarget>>.withoutRepeats(): List<Pair<String, ControlTarget>> {
+    fun words(label: String) = rowWord.findAll(label.lowercase()).mapTo(HashSet()) { it.value }
+    val buttons = filter { (_, target) -> target.clickable && !target.editor }.map { (label, target) -> target to words(label) }
+    return filterNot { (label, target) ->
+        val plain = !target.actionable && !target.selected && target.checked == null && !target.editor
+        val own = if (plain) words(label) else emptySet()
+        own.isNotEmpty() && buttons.any { (button, said) -> button.around(target) && said.containsAll(own) }
+    }
+}
+
 /** Numbers everything that may be shown to a model. */
 internal fun ControlScreen.forAgent(app: String): AgentScreen {
     fun name(target: ControlTarget) = when {
@@ -94,8 +110,8 @@ internal fun ControlScreen.forAgent(app: String): AgentScreen {
     val rows = targets.asSequence().mapNotNull { target ->
         val name = name(target) ?: if (target.node in unknown) UNNAMED else null
         name?.let { it to target }
-    }.take(AGENT_MAX_ITEMS)
-        .mapIndexed { index, (label, target) -> AgentItem(index + 1, label, target) }.toList()
+    }.toList().let { if (it.size > AGENT_MAX_ITEMS) it.withoutRepeats() else it }.take(AGENT_MAX_ITEMS)
+        .mapIndexed { index, (label, target) -> AgentItem(index + 1, label, target) }
     return AgentScreen(this, controlLabel(app) ?: UNKNOWN_APP, rows)
 }
 

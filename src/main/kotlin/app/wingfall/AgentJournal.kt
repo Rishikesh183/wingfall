@@ -30,6 +30,7 @@ internal class AgentJournal {
 
     private val entries = ArrayList<Entry>()
     private val tried = HashSet<Try>()
+    private var latest = emptyList<Try>()
     private val dead = HashSet<Dead>()
     private val network = NetworkRetries()
     private var chosenTab: String? = null
@@ -130,13 +131,25 @@ internal class AgentJournal {
     fun begin(screen: AgentScreen?, action: AgentAction): Boolean {
         if (action == AgentAction.Wait) return ++waits <= WAITS_IN_A_ROW
         if (repeated(screen, action)) return false
-        tried += tries(screen, action)
+        latest = tries(screen, action)
+        tried += latest
         return true
     }
 
     /** Takes [begin] back. Only for a step that was never sent, since a tap must not happen twice. */
     fun unattempted(screen: AgentScreen, action: AgentAction) {
         tried -= tries(screen, action).toSet()
+    }
+
+    /** The step that [begin] was last called for was cut short before anything was sent. */
+    fun interrupted() {
+        tried -= latest.toSet()
+        latest = emptyList()
+    }
+
+    /** Words were typed into the search of [app], so opening it again would start a new search. */
+    fun searched(app: String) {
+        tried.removeAll { it is Try.SearchButton && it.app == app }
     }
 
     // ---- What went wrong

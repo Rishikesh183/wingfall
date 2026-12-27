@@ -65,7 +65,7 @@ internal suspend fun TaskRun.launch(proposal: AgentAction.Launch): AgentScreen? 
     val firstWords = !observing && !live && call == null && previous == null && journal.turns == 1
     val handsOver = firstWords && (sharing || step is AgentAction.Settings)
     val launch = readHere {
-        service.agentLaunch(goal, step, apps, searchDecision, handsOver, previous.userWords(goal))
+        service.agentLaunch(goal, step, apps, searchDecision, handsOver, previous.userWords(goal), trusted = service.opensFreely)
     }
     if (scope is ScopedTask.Previews && launch?.packageName != WHATSAPP_PACKAGE) throw Halt(R.string.agent_missing)
     if (launch == null) {
@@ -118,7 +118,7 @@ private fun TaskRun.judgeSearch(step: AgentAction.Search): Decision {
             "if its page is still loading.", R.string.agent_manual)
     }
     val goingOn = launched != null || sought != null || navigatedInApp
-    val decision = step.request.agentDecision(goal, goingOn, previous?.goal, trusted = service.opensFreely)
+    val decision = step.request.agentDecision(goal, goingOn, previous?.goal, trusted = service.opensFreely, found = found)
     if (decision == Decision.MANUAL) {
         throw Rethink("That was not searched. Take the query word for word from the goal, and the site that it names.", R.string.agent_manual)
     }
@@ -130,7 +130,7 @@ private fun TaskRun.whyNot(step: AgentAction.Launch, origin: SelectionSource): S
     is AgentAction.Settings -> "This phone does not have that settings page."
     is AgentAction.DefaultApp -> "The phone has no single default app for that. Name an app, or ask for the available apps."
     is AgentAction.AppSearch -> if (apps.uniqueApp(step.app) == null) NOT_INSTALLED
-        else "That app can't be searched from outside. Open it and use its own search."
+        else "Search an app that the goal names, and only with words of the goal. Or open the app and use its own search."
     is AgentAction.Open -> {
         val hint = when {
             observing -> " If the user meant something on this screen, use its row."

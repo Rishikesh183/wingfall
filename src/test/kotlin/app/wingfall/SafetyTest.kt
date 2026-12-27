@@ -143,6 +143,118 @@ class SafetyTest {
         assertTrue(button("", "app:id/search").opensSearch())
     }
 
+    @Test fun `only the name of something that was found may be added to a search`() {
+        val goal = "Search Amazon for wireless mouse, then search YouTube for a review of that exact mouse"
+        val title = "Portronics Toad 23 Wireless Optical Mouse"
+        val found = FoundNames().apply {
+            remember(goal, "wireless mouse", listOf(title, "Lenovo 700 Wireless Mouse", "Deliver to Asha, wireless mouse street 5", "Delhi flood news"))
+        }
+        fun decide(query: String, about: String = goal, trusted: Boolean = true, site: SearchSite = SearchSite.YOUTUBE) =
+            WebSearch(site, query).agentDecision(about, continuing = true, trusted = trusted, found = found)
+        assertEquals(Decision.DIRECT, decide("Portronics Toad 23 review"))
+        assertEquals(Decision.REVIEW, decide("Portronics Toad 23 review", trusted = false))
+        // Words of two titles, of another kind of text or about the user stay where they are.
+        assertEquals(Decision.MANUAL, decide("Portronics Lenovo review"))
+        assertEquals(Decision.MANUAL, decide("Delhi flood review"))
+        assertEquals(Decision.MANUAL, decide("Asha review"))
+        assertEquals(Decision.MANUAL, decide("Portronics Toad 23 review", site = SearchSite.GOOGLE))
+        assertEquals(Decision.MANUAL, decide("Portronics Toad 23", about = "Search YouTube for cooking"))
+        // A query that was not the user's own brings up nothing to go by.
+        val other = FoundNames().apply { remember(goal, "gaming laptop", listOf("Acer Nitro Gaming Laptop")) }
+        assertFalse(other.allow(goal, "Acer Nitro review"))
+    }
+
+    @Test fun `on a full page the text inside a button makes room for the last button`() {
+        val filters = (1..40).flatMap { n ->
+            val row = button("Apply the filter Brand $n to narrow results", row = n)
+            listOf(row, row.copy(label = "Brand $n", clickable = false, node = row.node.copy(path = "${row.node.path}.0")))
+        }
+        val last = button("Show 6,119 results", row = 50)
+        val price = button("₹279", row = 51).copy(clickable = false)
+        val full = screenOf(*filters.toTypedArray(), last, price).forAgent("Shop").items.map { it.label }
+        assertTrue(full.containsAll(listOf(last.label, price.label)) && "Brand 1" !in full)
+        // A page that fits is shown as it is.
+        assertTrue(screenOf(*filters.take(4).toTypedArray()).forAgent("Shop").items.any { it.label == "Brand 1" })
+    }
+
+    @Test fun `only a close button may be as flat as a line`() {
+        val page = listOf(0, 249, 1080, 2140)
+        assertTrue(flattened(listOf(930, 249, 1060, 249), page))
+        // What was scrolled out at the bottom is flat too, and so is not on the page.
+        assertFalse(flattened(listOf(0, 2140, 340, 2140), page))
+        assertFalse(flattened(listOf(930, 249, 1060, 300), page))
+        assertTrue(closesPanel(" Close "))
+        assertFalse(closesPanel("Close account"))
+    }
+
+    @Test fun `a search may put the words of the user together but not add any`() {
+        val goal = "Find a wireless mouse on Amazon under 300 rupees and add it to the cart"
+        assertTrue(goal.hasWordsOf("wireless mouse under 300"))
+        assertFalse(goal.hasWordsOf("wireless mouse under 500"))
+        assertFalse(goal.hasWordsOf("Portronics mouse"))
+        assertFalse(goal.hasWordsOf(""))
+        val page = screenOf(button("Search")).forAgent("Amazon")
+        val search = PendingSearch(page.source.packageName, "wireless mouse under 300", input = PendingSearch.Input.MISSING)
+        assertEquals(AgentAction.Tap(1), page.searchStep(goal, search, trusted = true))
+        assertNull(page.searchStep(goal, search))
+        assertNull(page.searchStep(goal, search.copy(query = "Portronics mouse"), trusted = true))
+        // An earlier search is cleared first.
+        fun filled(size: Int) = screenOf(button("Back"), button("Clear search keywords", row = 1))
+            .copy(editorSizes = listOf(size)).forAgent("Amazon")
+        assertEquals(AgentAction.Tap(2), filled(14).searchStep(goal, search, trusted = true))
+        assertNull(filled(14).searchStep(goal, search))
+        assertNull(filled(search.query.length).searchStep(goal, search, trusted = true))
+    }
+
+    @Test fun `a finger only presses where nothing else is`() {
+        val cart = button("Add to cart")
+        fun other(path: String, left: Int, right: Int, clickable: Boolean = true) = cart.copy(label = "Other",
+            node = cart.node.copy(path = path), left = left, right = right, clickable = clickable)
+        assertEquals(250 to 45, cart.touchPoint(listOf(cart)))
+        // The card around it, and the text inside it.
+        assertEquals(250 to 45, cart.touchPoint(listOf(cart, other("0", 0, 500), other("0.0.1", 0, 500, clickable = false))))
+        // Something on top, or a button of its own inside.
+        assertEquals(125 to 45, cart.touchPoint(listOf(cart, other("0.7", 200, 500))))
+        assertEquals(125 to 45, cart.touchPoint(listOf(cart, other("0.0.1", 200, 500))))
+        assertNull(cart.touchPoint(listOf(cart, other("0.7", 0, 500, clickable = false))))
+    }
+
+    @Test fun `an advert may be closed without asking`() {
+        fun decide(name: String, beside: String, trusted: Boolean = true): Decision {
+            val page = screenOf(button(name, id = "${name.lowercase()}_button"), button(beside, row = 1))
+            return page.forAgent("Shop").items.first().tapDecision("Find a film", screen = page, trusted = trusted)
+        }
+        assertEquals(Decision.DIRECT, decide("Dismiss", "This is a sponsored advertisement"))
+        assertEquals(Decision.REVIEW, decide("Dismiss", "Alarm 7:00"))
+        assertEquals(Decision.REVIEW, decide("Dismiss", "This is a sponsored advertisement", trusted = false))
+        assertEquals(Decision.REVIEW, decide("Cancel", "This is a sponsored advertisement"))
+    }
+
+    @Test fun `going back does not end a task that has collected something`() {
+        val back = AgentAction.Navigate(SystemNavigation.BACK, follow = false)
+        assertEquals(back.copy(follow = true), back.unfinished(collected = true))
+        assertEquals(back, back.unfinished(collected = false))
+        val recents = AgentAction.Navigate(SystemNavigation.RECENTS, follow = false)
+        assertEquals(recents, recents.unfinished(collected = true))
+    }
+
+    @Test fun `the search of an app can be opened again once something was searched for`() {
+        val journal = AgentJournal()
+        val home = screenOf(button("Search"), button("Home", row = 2)).forAgent("Shop")
+        val results = screenOf(button("Search"), button("Mouse", row = 2)).forAgent("Shop")
+        val tap = AgentAction.Tap(1)
+        assertTrue(journal.begin(home, tap))
+        assertFalse(journal.begin(results, tap))
+        journal.searched("another.app")
+        assertFalse(journal.begin(results, tap))
+        journal.searched(results.source.packageName)
+        assertTrue(journal.begin(results, tap))
+        // An advert came up before the button was pressed.
+        journal.interrupted()
+        assertTrue(journal.begin(results, tap))
+        assertFalse(journal.begin(results, tap))
+    }
+
     @Test fun `an empty field may come and go but typed text may not change`() {
         fun page(sizes: List<Int>, marks: List<Int>) = screenOf(button("7")).copy(editorSizes = sizes, editorMarks = marks)
         val empty = page(listOf(0), listOf(0))

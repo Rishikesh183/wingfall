@@ -183,7 +183,7 @@ private suspend fun TaskRun.waitForNews(page: AgentScreen) {
         val origin = here()
         val now = readHere { tree.agentSnapshot(origin, ::valid)?.forAgent(page.app) } ?: continue
         if (now.source.requiresPerson()) throw Halt(R.string.agent_challenge)
-        if (now.source.editorSizes != page.source.editorSizes) throw Halt(R.string.agent_focus)
+        if (now.source.editorSizes != page.source.editorSizes && !page.source.keepsText(now.source)) throw Halt(R.string.agent_focus)
         if (now.fingerprint() != page.fingerprint()) return
     }
 }
@@ -253,11 +253,14 @@ private fun TaskRun.refuse(step: AgentAction, decision: Decision) {
 /** A list can replace a row, or a menu can close, while the model is thinking. */
 private suspend fun TaskRun.stillThere(step: AgentAction, page: AgentScreen, asks: Boolean) {
     val origin = here()
-    val now = readHere { tree.agentSnapshot(origin, ::valid) } ?: throw Halt(R.string.agent_private)
+    // A page can't be read for a moment while something on it closes. If it stays that way, the next look ends the task.
+    val now = readHere { tree.agentSnapshot(origin, ::valid) }
+        ?: throw if (open && call == null) LookAgain(400) else Halt(R.string.agent_private)
     if (now.requiresPerson()) throw Halt(R.string.agent_challenge)
     if (page.source.stillMatches(now)) return
     if (!page.source.canRefresh(now)) {
         if (stillOpening(page.source, now)) throw LookAgain(260)
+        if (page.source.keepsText(now)) moved()
         throw Halt(R.string.agent_focus)
     }
     if (step is AgentAction.Navigate && !asks) return
@@ -311,7 +314,10 @@ private suspend fun TaskRun.sameAsShown(shown: ControlScreen, asked: Boolean, on
     val origin = here()
     val now = readHere { tree.agentSnapshot(origin, ::valid) } ?: throw Halt(R.string.agent_private)
     if (now.requiresPerson()) throw Halt(R.string.agent_challenge)
-    if (now.editorSizes != shown.editorSizes) throw Halt(R.string.agent_focus)
+    if (now.editorSizes != shown.editorSizes) {
+        // An empty field that came or went is the app at work and not somebody typing.
+        if (shown.keepsText(now)) moved() else throw Halt(R.string.agent_focus)
+    }
     if (onlyThisScreen && !asked && !shown.matchesReview(now, false)) moved()
     if (!asked && !onlyThisScreen || shown.matchesReview(now, reviewingLaunch)) return
     if (onlyThisScreen || !keepsReviewTarget(shown, now)) throw Halt(R.string.agent_focus)

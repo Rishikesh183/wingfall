@@ -94,8 +94,6 @@ private val actions: Map<String, ReplyFields.(String) -> AgentAction> = buildMap
         flag(it)
         action
     }
-    // These lead to a page that the task can go on from. The others hand over to the user.
-    val goesOn = setOf(SystemNavigation.HOME, SystemNavigation.BACK, SystemNavigation.HIDE_KEYBOARD)
     for (key in SystemNavigation.entries) put(key.tool) {
         flag(it)
         AgentAction.Navigate(key, follow = key in goesOn && flag("continue"))
@@ -183,3 +181,10 @@ private fun strictReader(json: String): JsonReader {
     }
     return JsonReader(StringReader(json))
 }
+
+/** These lead to a page that the task can go on from. The others hand over to the user. */
+private val goesOn = setOf(SystemNavigation.HOME, SystemNavigation.BACK, SystemNavigation.HIDE_KEYBOARD)
+
+/** A task that has [collected] facts still owes the user an answer, so going back can't be its end. */
+internal fun AgentAction.unfinished(collected: Boolean): AgentAction =
+    if (collected && this is AgentAction.Navigate && key in goesOn) copy(follow = true) else this

@@ -39,6 +39,19 @@ private class Typing(private val service: AccessibilityService, private val info
     fun sameAs(other: Typing?) = other != null && other.info === info
 }
 
+/**
+ * While suggestions load below a search box, Android may name them as what has the focus. The keyboard knows better:
+ * it is connected to [node] if it has the same text in a field with the same hint.
+ */
+@RequiresApi(33)
+private fun AccessibilityInputConnection.holdsTextOf(node: Node, info: EditorInfo): Boolean {
+    val words = node.text?.toString().orEmpty()
+    val hint = node.hintText?.toString().orEmpty()
+    if (words.isBlank() || words.length > MAX_ENTRY || hint.isBlank() || info.hintText?.toString() != hint) return false
+    val held = getSurroundingText(MAX_ENTRY + 1, MAX_ENTRY + 1, 0) ?: return false
+    return held.offset <= 0 && held.text.toString() == words
+}
+
 /** Some shops and browsers put "Go" on the key of their search box. Elsewhere that could submit anything. */
 private fun Node.isSearchBox() = listOf(hintText, contentDescription, viewIdResourceName?.substringAfterLast('/'))
     .any { it?.contains("search", ignoreCase = true) == true }
@@ -53,8 +66,9 @@ private fun AccessibilityService.typingIn(node: Node, toSearch: Boolean): Typing
     val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
     val searches = action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO && node.isSearchBox()
     val searchKey = searches && info.actionLabel.isNullOrEmpty() && info.actionId == 0
-    if (toSearch && !searchKey || !isTyping(node)) return null
+    if (toSearch && !searchKey) return null
     val line = keyboard.currentInputConnection ?: return null
+    if (!isTyping(node) && !(toSearch && line.holdsTextOf(node, info))) return null
     return Typing(this, info, line).takeIf { it.current() }
 }
 
@@ -104,7 +118,13 @@ internal fun AccessibilityService.enterText(
         if (!node.isBlankField()) return set && !node.isShowingHintText && node.text?.toString() == value
         if (focused) {
             if (!set && node.offers(Node.ACTION_SET_TEXT)) {
-                if (!isTyping(node) || !running()) return false
+                if (!running()) return false
+                if (!isTyping(node)) {
+                    // The focus may still be on its way. Nothing is typed before it has arrived.
+                    if (SystemClock.elapsedRealtime() >= end) return false
+                    SystemClock.sleep(30)
+                    continue
+                }
                 val text = Bundle().apply { putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
                 if (node.performAction(Node.ACTION_SET_TEXT, text)) return true
                 set = true

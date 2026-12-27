@@ -45,6 +45,19 @@ internal data class ControlTarget(
         left <= other.left && other.right <= right && top <= other.top && other.bottom <= bottom
 }
 
+/**
+ * Where a finger can press this and nothing else. Null if something lies on top of it everywhere, or
+ * if there is a button inside of it wherever one would press.
+ */
+internal fun ControlTarget.touchPoint(all: List<ControlTarget>): Pair<Int, Int>? {
+    if (width < SMALLEST_TOUCH || height < SMALLEST_TOUCH) return null
+    val others = all.filter { it.node != node && !node.inside(it.node) && (it.actionable || !it.node.inside(node)) }
+    val y = top + height / 2
+    return listOf(2, 1, 3).map { left + width * it / 4 }.firstOrNull { x -> others.none { it.contains(x, y) } }?.let { it to y }
+}
+
+private const val SMALLEST_TOUCH = 12
+
 /** One window, read in a single pass. */
 internal data class ControlScreen(
     val packageName: String, val windowId: Int, val targets: List<ControlTarget>,

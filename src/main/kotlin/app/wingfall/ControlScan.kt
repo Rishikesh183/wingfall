@@ -21,7 +21,8 @@ private const val COMPOSE_HOLDER = "androidx.compose.ui.viewinterop.ViewFactoryH
 private const val WEB_VIEW = "android.webkit.WebView"
 /** How many boxes in each other are looked through for something that sticks out of all of them. */
 private const val MOST_BOXES = 2
-private const val TIME_LIMIT_MS = 2_000
+/** A warm phone with a busy page needs this long. What is pressed is checked once more right before. */
+private const val TIME_LIMIT_MS = 3_000
 
 /**
  * One walk through a window. It throws as soon as it meets something private or can't be sure to
@@ -59,6 +60,7 @@ internal class ControlScan(
     /** The visible part of the web page that is being walked through, and everything found in one. */
     private var web: Rect? = null
     private val inWeb = HashSet<ControlNode>()
+    private val flatClosers = HashSet<ControlNode>()
 
     // --- the walk
 
@@ -73,6 +75,13 @@ internal class ControlScan(
             else if (web != null && node.spillsInto(clip)) {
                 checkPrivacy(node)
                 visitChildren(node, path, clip, enabled && node.isEnabled, null)
+            } else if (agent && enabled && node.closesDialog()) {
+                checkPrivacy(node)
+                val id = node.key(path)
+                val line = Rect().also(node::getBoundsInScreen)
+                inWeb += id
+                flatClosers += id
+                collect(node, id, path, line, true, describe(node, id, line, true), widened = false)
             }
             return
         }
@@ -147,6 +156,16 @@ internal class ControlScan(
         val last = getChild(childCount - 1) ?: return false
         nodes += last
         return last.isVisibleToUser || depth < MOST_BOXES && last.spillsInto(clip, depth + 1)
+    }
+
+    /** The button that closes the dialog it is in. A web page may call it hidden and as flat as a line, though it is there. */
+    private fun Node.closesDialog(): Boolean {
+        val page = web ?: return false
+        val line = Rect().also(::getBoundsInScreen)
+        if (!isEnabled || !isClickable || !flattened(line.edges(), page.edges()) || names().none(::closesPanel)) return false
+        val dialog = parent ?: return false
+        nodes += dialog
+        return dialog.isVisibleToUser && dialog.className?.endsWith("Dialog") == true
     }
 
     /** Compose calls the frame around an ordinary view hidden, even if the view in it can be seen. The view knows better. */
@@ -355,7 +374,7 @@ internal class ControlScan(
     // --- acting on what was read
 
     private fun refreshed(id: ControlNode): Node = natives.getValue(id).also {
-        require(it.refresh() && it.key(id.path) == id && it.isVisibleToUser && it.isEnabled)
+        require(it.refresh() && it.key(id.path) == id && (it.isVisibleToUser || id in flatClosers) && it.isEnabled)
         checkPrivacy(it)
     }
 
@@ -378,10 +397,15 @@ internal class ControlScan(
 
     /** [focused] is asked at the very last moment. */
     fun perform(
-        target: ControlTarget, step: ControlStep, running: () -> Boolean, focused: () -> Boolean = running
+        target: ControlTarget, step: ControlStep, running: () -> Boolean, focused: () -> Boolean = running,
+        finger: ((x: Int, y: Int) -> Boolean?)? = null
     ): Boolean {
         val node = ready(target, running)
         if (node == null || needsUser || !focused()) return false
+        // Some web pages take Android's own click and do nothing. It is one or the other, never both.
+        if (finger != null && step is ControlStep.Tap && !step.hold && target.node in inWeb) {
+            target.touchPoint(targets)?.let { (x, y) -> finger(x, y) }?.let { return it }
+        }
         val action = when (step) {
             is ControlStep.Type -> return type(node, target, step.text, focused)
             is ControlStep.Tap -> if (step.hold) Node.ACTION_LONG_CLICK else Node.ACTION_CLICK
@@ -468,6 +492,16 @@ internal fun widenedForTouch(button: List<Int>, within: List<Int>, smallest: Int
     val fits = start >= within[side] && end <= within[side + 2]
     fits || abs(end - start - smallest) <= 1 && (start + end) / 2 in within[side] until within[side + 2]
 }
+
+/** Some web pages report the button that closes a panel as a line, although it can be seen and works. */
+internal fun flattened(button: List<Int>, page: List<Int>): Boolean {
+    val (left, top, right, bottom) = button
+    return bottom == top && right > left && left >= page[0] && right <= page[2] && top in page[1] until page[3]
+}
+
+private val closing = setOf("close", "close panel", "close filters", "close dialog", "close menu")
+
+internal fun closesPanel(name: CharSequence?) = name?.trim()?.toString()?.lowercase() in closing
 
 private fun Node.singleChoice(id: ControlNode): SelectionCollection? = collectionInfo?.let {
     val single = it.selectionMode == Node.CollectionInfo.SELECTION_MODE_SINGLE

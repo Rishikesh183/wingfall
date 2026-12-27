@@ -153,6 +153,21 @@ internal fun ControlService.agentSwipe(
     }
 }
 
+/**
+ * Presses like a finger would. The press answers null where it can't reach the app, such as under the
+ * keyboard or our own [strip]. Then nothing was sent.
+ */
+internal fun ControlService.fingerPress(source: SelectionSource, strip: Rect): ((Int, Int) -> Boolean?)? {
+    val free = reachable(source, strip) ?: return null
+    return { x, y ->
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val gesture = GestureDescription.Builder().addStroke(StrokeDescription(path, 0, FINGER_DOWN)).build()
+        if (!free.contains(x, y)) null else runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+    }
+}
+
+private const val FINGER_DOWN = 60L
+
 private fun AccessibilityService.send(swipe: Swipe, ended: (Boolean) -> Unit): Boolean {
     val path = Path()
     path.moveTo(swipe.from.x, swipe.from.y)

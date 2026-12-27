@@ -145,7 +145,10 @@ internal fun List<String>.coverHalfOf(query: String): Boolean {
     return found >= 2 && found * 2 >= asked.size
 }
 
-private val clearsSearch = Regex("""clear (?:the )?(?:search|query)(?: (?:keywords?|text|box|field|query|bar))?""", RegexOption.IGNORE_CASE)
+private val closes = Regex("dismiss|close", RegexOption.IGNORE_CASE)
+private val advert = Regex("""\b(?:advert(?:isement)?|sponsored)\b""", RegexOption.IGNORE_CASE)
+
+internal val clearsSearch = Regex("""clear (?:the )?(?:search|query)(?: (?:keywords?|text|box|field|query|bar))?""", RegexOption.IGNORE_CASE)
 
 private val savesImage = Regex("""(?:download|save) (?:image|photo|picture)""", RegexOption.IGNORE_CASE)
 
@@ -196,6 +199,9 @@ internal fun AgentItem.tapDecision(
     return when {
         trusted && !hold && (clearsSearch.matches(name) || typed != null && name.equals("clear", true) &&
             screen?.targets?.count { it.editor } == 1) -> Decision.DIRECT
+        // An advert that lies on top of a page has nothing in it that the user could lose.
+        trusted && !hold && target.checked == null && closes.matches(name) && !changesSomething(role.replace(closes, "")) &&
+            screen?.targets?.any { advert.containsMatchIn(it.label) } == true -> Decision.DIRECT
         !hold && target.checked == null && narrows.matches(name) && !changesSomething(role) -> Decision.DIRECT
         hold || target.checked != null || changesSomething("$name $role") -> Decision.REVIEW
         target.isSearchControl() && (target.caption == null || searchPrompt.containsMatchIn(label)) -> Decision.DIRECT
@@ -249,7 +255,8 @@ internal fun AgentItem.entryDecision(
     namedApps: List<String> = emptyList(), searching: Boolean = false
 ): Decision {
     if (!target.editable || !target.editor || !target.available || !text.isVisibleValue(MAX_ENTRY)) return Decision.MISSING
-    val harmless = goal.supplies(text) && !privateControl(text) && !unsafeRequest.containsMatchIn(text) && !label.riskyControl()
+    val own = goal.supplies(text) || searching && submit && goal.hasWordsOf(text)
+    val harmless = own && !privateControl(text) && !unsafeRequest.containsMatchIn(text) && !label.riskyControl()
     if (!harmless) return Decision.MANUAL
     // Some apps leave the field that their Search button opens without a name.
     if (!target.isSearchControl() && !(searching && submit && label.isUnnamed())) return Decision.REVIEW
@@ -260,6 +267,14 @@ internal fun AgentItem.entryDecision(
         submit -> Decision.DIRECT
         else -> Decision.REVIEW
     }
+}
+
+private val betweenWords = Regex("""[^\p{L}\p{M}\p{N}]+""")
+
+/** [query] is made of several words that are all in this request, in any order, or in [others]. */
+internal fun String.hasWordsOf(query: String, others: Set<String> = emptySet()): Boolean {
+    val words = query.split(betweenWords).filter(String::isNotEmpty)
+    return words.size > 1 && words.all { mentions(it) || it.lowercase() in others }
 }
 
 /** How the day that [goal] speaks of, such as "tomorrow", can be written out as a date. */
@@ -278,10 +293,11 @@ internal fun dayWords(goal: String, today: LocalDate): Set<String> {
 
 /**
  * Sending words to a search site. They have to come from this request, or from [previousGoal] if
- * the user now only says where to search for them.
+ * the user now only says where to search for them. The one exception is a name in [found].
  */
 internal fun WebSearch.agentDecision(goal: String, continuing: Boolean = false, previousGoal: String? = null,
-                                     today: LocalDate = LocalDate.now(), trusted: Boolean = false): Decision {
+                                     today: LocalDate = LocalDate.now(), trusted: Boolean = false,
+                                     found: FoundNames? = null): Decision {
     val harmless = query.isVisibleValue(MAX_ENTRY) && !privateControl(query) && !unsafeRequest.containsMatchIn(query)
     if (!harmless || onThisPhone.containsMatchIn(goal)) return Decision.MANUAL
     val sites = SearchSite.entries.filter { goal.supplies(it.label) }
@@ -293,13 +309,12 @@ internal fun WebSearch.agentDecision(goal: String, continuing: Boolean = false, 
         else -> Decision.REVIEW
     }
     // The same words in another order are still the user's, but they get to see them first.
-    val words = query.split(Regex("""[^\p{L}\p{M}\p{N}]+""")).filter(String::isNotEmpty)
-    val dated = dayWords(goal, today)
-    if (words.size > 1 && words.all { goal.mentions(it) || it.lowercase() in dated }) when {
+    if (goal.hasWordsOf(query, dayWords(goal, today))) when {
         // Nothing from a screen can be in there, so later in a task it is just as harmless.
         trusted && named -> return Decision.DIRECT
         !continuing -> return Decision.REVIEW
     }
+    if (named && found?.allow(goal, query) == true) return if (trusted) Decision.DIRECT else Decision.REVIEW
     val earlier = previousGoal?.takeIf { named && !continuing && !wantsEmailDraft(it) } ?: return Decision.MANUAL
     return if (agentDecision(earlier) == Decision.MANUAL) Decision.MANUAL else Decision.REVIEW
 }

@@ -105,6 +105,7 @@ internal class TaskRun(
     val journal = AgentJournal()
     val task = TaskPlan(goal)
     val notes = TaskNotes()
+    val found = FoundNames()
 
     // ---- Where the task is now
 
@@ -114,6 +115,8 @@ internal class TaskRun(
     private var watcher: Job? = null
     private var changedAgain = false
     private var focusCheck: Job? = null
+    private var fieldCheck: Job? = null
+    private var reportedAgain = false
     /** Set while the task waits for the screen to change. */
     private var wake: CompletableDeferred<Unit>? = null
 
@@ -390,6 +393,7 @@ internal class TaskRun(
         if (now == before || now.packageName != before.packageName || tree.handsOff(now) || !valid()) return false
         if (++popups > MOST_POPUPS) return false
         traceStep("popup followed=$popups")
+        if (phase == Phase.ACTING) journal.interrupted()
         service.voiceReview.cancel()
         source = now
         screen = null
@@ -458,6 +462,33 @@ internal class TaskRun(
         }
     }
 
+    /**
+     * An app said that a field was edited. Web pages say so too when they only draw a field again, so what is
+     * in the fields decides. A step that is on its way looks at the page itself before it presses anything.
+     */
+    private fun fieldReported() {
+        val origin = source
+        val before = checkedScreen
+        if (origin == null || before == null || phase == Phase.OBSERVING) return fieldChanged()
+        if (fieldCheck?.isActive == true) {
+            reportedAgain = true
+            return
+        }
+        fieldCheck = line.launch {
+            try {
+                do {
+                    reportedAgain = false
+                    val now = read { tree.agentSnapshot(origin, ::valid) }
+                    if (!active || source != origin || checkedScreen !== before || phase == Phase.CHECKING) return@launch
+                    if (now == null || !before.keepsText(now)) return@launch fieldChanged()
+                } while (reportedAgain)
+                traceStep("field was only drawn again")
+            } catch (end: Halt) {
+                halt(end.reason)
+            }
+        }
+    }
+
     // ---- Events
 
     private fun touchedOutside(event: MotionEvent) {
@@ -492,7 +523,7 @@ internal class TaskRun(
             return
         }
         if (source == null || !mine && !(window && phase == Phase.CHECKING)) return
-        if (edited && phase != Phase.CHECKING) return fieldChanged()
+        if (edited && phase != Phase.CHECKING) return fieldReported()
         feed?.changed(windowId)
         val waiting = wake
         if (waiting != null) {
@@ -526,9 +557,10 @@ internal class TaskRun(
         val now = read { tree.agentSnapshot(origin, ::valid) } ?: return
         if (source != origin || checkedScreen !== before || !undecided()) return
         if (now.requiresPerson()) throw Halt(R.string.agent_challenge)
-        if (before.editorSizes != now.editorSizes) return fieldChanged()
+        val sameText = before.keepsText(now)
+        if (before.editorSizes != now.editorSizes && !sameText) return fieldChanged()
         if (phase != Phase.REVIEW || before.matchesReview(now, reviewingLaunch) || keepsReviewTarget(before, now)) return
-        if (!before.canRefresh(now)) throw Halt(R.string.agent_focus)
+        if (!before.canRefresh(now) && !sameText) throw Halt(R.string.agent_focus)
         // Nothing was done yet. A feed or a late row moved under the question, so it no longer counts.
         service.voiceReview.cancel()
         drive { moved() }

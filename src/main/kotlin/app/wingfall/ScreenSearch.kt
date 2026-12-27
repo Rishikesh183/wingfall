@@ -77,17 +77,25 @@ internal fun AgentScreen.awaitingSearchControls(elapsed: Long): Boolean = when {
  * The next step towards searching this app for what the user asked: fill in the one search field,
  * or press the one button that brings it up. Null as soon as there is any choice to make.
  */
-internal fun AgentScreen.searchStep(goal: String, search: PendingSearch): AgentAction? {
+internal fun AgentScreen.searchStep(goal: String, search: PendingSearch, trusted: Boolean = false): AgentAction? {
+    // The words of the user in another order.
+    val rearranged = trusted && !goal.supplies(search.query) && goal.hasWordsOf(search.query)
     val meantHere = search.input == PendingSearch.Input.MISSING && search.packageName == source.packageName &&
-        (goal.supplies(app) || goal.mentions("this app")) && goal.supplies(search.query)
+        (goal.supplies(app) || goal.mentions("this app")) && (rearranged || goal.supplies(search.query))
     val untouched = source.searchField == null && source.editorSizes.all { it == 0 }
+    // The words of an earlier search are still in the box. A box as long as the new words may already hold them.
+    val leftover = source.editorSizes.singleOrNull()?.takeIf { it > 0 && it != search.query.length }
+    if (trusted && meantHere && leftover != null && !source.requiresPerson()) {
+        val clear = items.singleOrNull { it.target.available && it.target.clickable && clearsSearch.matches(it.label) }
+        return clear?.let { AgentAction.Tap(it.id) }
+    }
     if (!meantHere || !untouched || source.requiresPerson()) return null
 
     val controls = source.targets.filter { it.available && it.isSearchControl() }
     val named = controls.filter { it.editor }
     fun fill(field: ControlTarget, startedHere: Boolean, needed: Decision): AgentAction? {
         val row = items.singleOrNull { it.target == field } ?: return null
-        val decision = row.entryDecision(goal, search.query, app, startedHere, submit = true)
+        val decision = row.entryDecision(goal, search.query, app, startedHere, submit = true, searching = rearranged)
         return if (decision == needed) AgentAction.Type(row.id, search.query, submit = true) else null
     }
     if (named.isNotEmpty()) {
